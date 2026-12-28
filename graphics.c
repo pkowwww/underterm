@@ -5521,10 +5521,8 @@ int gr_parse_command(char *buf, size_t len) {
 	for (unsigned i = 0; i < key_vals_count; ++i) {
 		if (key_vals[i].key_len == 1) {
 			char *start = key_vals[i].key_start;
-			if (*start == 'a' || *start == 'i' || *start == 'I') {
+			if (*start == 'a' || *start == 'i' || *start == 'I')
 				gr_set_keyvalue(&cmd, &key_vals[i]);
-				break;
-			}
 		}
 	}
 	// Set the rest of the keys.

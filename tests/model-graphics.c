@@ -198,6 +198,14 @@ main(void)
 	say("Ga=d,d=I,i=1");
 	say("Ga=d,d=A");
 
+	/* the action counts though i= is given before a= */
+	gr_delete_all_images();
+	OK("a picture to animate", "Gi=1,f=24,s=1,v=1,a=t;AAAA");
+	say("Gi=1,r=1,z=123,a=a");
+	img = gr_find_image(1);
+	is("a gap set after i=", img && img->total_duration == 123 &&
+	   gr_get_frame(img, 1)->gap == 123);
+
 	/* what is let go when a window is quiet, and made again as it was */
 	gr_delete_all_images();
 	is("nothing is left", images_ram_size == 0);
