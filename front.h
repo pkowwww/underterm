@@ -176,6 +176,8 @@ static int faintblend = 0;
 static float brailledot = 0.45f;
 /* "->", "==" and the like as the font joins them (HarfBuzz) */
 static int ligatures = 1;
+/* right-to-left text shaped and shown in reading order (bidi.h) */
+static int bidi = 1;
 /* how much fuller the strokes of the text are: 1 as the font has them, kitty
  * looks like 1.5 (Wayland only) */
 static float textgamma = 1;

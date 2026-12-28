@@ -36,6 +36,7 @@ finish() {
 	[ -z "$bad" ] || { echo "failed:$bad" >&2; exit 1; }
 }
 
+build bidi
 build model-stream
 build model-history
 build model-draw
@@ -74,6 +75,7 @@ streams() {
 }
 (streams) >"$out/model-stream.log" 2>&1 &
 jobs="$jobs $!:model-stream"
+run bidi "$out/bidi"
 run model-history "$out/model-history" 600
 run model-draw "$out/model-draw" 1000
 run model-emoji "$out/model-emoji"

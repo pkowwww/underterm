@@ -2596,7 +2596,7 @@ wlhover(void)
 	XEvent e = { .xbutton = { .x = xw.px, .y = xw.py } };
 	int was = hover.on;
 
-	if (!xw.inside || !xlinkhover(evcol(&e), evrow(&e), xw.mods & ControlMask))
+	if (!xw.inside || !xlinkhover(xlogicalcol(evcol(&e), evrow(&e)), evrow(&e), xw.mods & ControlMask))
 		return 0;
 	if (was != hover.on && xw.shapedev)
 		ptrcursor();

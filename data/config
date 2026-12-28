@@ -26,6 +26,9 @@
 #faint-blend = false
 # "->", "==" and the like as the font joins them
 #ligatures = true
+# Persian, Arabic and Hebrew shaped and shown in reading order;
+# off for programs that put right-to-left text in order themselves
+#bidi = true
 # the size of a dot in Braille characters (0.1 to 1)
 #braille-dot = 0.45
 # blinking text changes after this many ms (0: it does not blink)

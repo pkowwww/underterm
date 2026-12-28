@@ -23,6 +23,7 @@ What it does:
 - **Pictures from the clipboard**: Ctrl+V with a picture copied reaches the program inside, so one that takes pictures (`chat`, for one) can fetch it.
 - **Prompt marks** (OSC 133): Ctrl+Shift+Up and Ctrl+Shift+Down jump to the prompt before and after.
 - **Ligatures**: `->`, `=>`, `!=` and the like as the font joins them (HarfBuzz); only runs with such pairs are shaped, so plain text costs nothing more.
+- **Right-to-left text**: Persian, Arabic and Hebrew are shaped (so the letters join) and shown in reading order, numbers and embedded left-to-right words in their place. The cells stay in the order the program wrote them, so copying and searching still work on that order; the cursor, a selection and a click are on the glyph they are on, inside a right-to-left word too. `bidi = false` turns it off for programs that put right-to-left text in order themselves.
 - **Icons of patched fonts** (Nerd Fonts) are whole: one wider than its cell goes on into a blank after it, whatever the colours are, and without room it is made to fit (on Wayland).
 - **A cursor that blinks**, if you want, and **a trail** behind one that jumps: see [the cursor](#the-cursor).
 - **Your kitty.conf**: `kitty-config = true` takes the fonts, colours, cursor and keys from it, see [from kitty](#from-kitty).

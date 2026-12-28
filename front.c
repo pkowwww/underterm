@@ -6,6 +6,11 @@ static uint heldkey; /* the key last pressed, while it is held (X11) */
 #include "settings.h"
 #include "settle.h"
 
+/* the shown column of a logical one, and back (bidi.h) */
+static int xshowncol(int, int);
+static int xlogicalcol(int, int);
+#include "bidi.h"
+
 
 /* Ctrl+C: copy if text is selected, else send ^C (interrupt) */
 void
@@ -245,7 +250,8 @@ mousesel(XEvent *e, int done)
 	/* (the keys that lead past a program may be the same) */
 	if (mask && (match(mask, state) || match(mask, unforced(state))))
 		seltype = SEL_RECTANGULAR;
-	selextend(evcol(e), evrow(e), seltype, done);
+	selextend(seltype == SEL_RECTANGULAR ? evcol(e) :
+	          xlogicalcol(evcol(e), evrow(e)), evrow(e), seltype, done);
 	if (done)
 		setsel(getsel(), e->xbutton.time);
 }
@@ -339,7 +345,7 @@ mouseaction(XEvent *e, uint release)
 	/* ignore Button<N>mask for Button<N> - it's set on release */
 	uint state = e->xbutton.state & ~buttonmask(e->xbutton.button);
 
-	mouse_col = evcol(e);
+	mouse_col = xlogicalcol(evcol(e), evrow(e));
 	mouse_row = evrow(e);
 
 	return buttonshortcut(e->xbutton.button, state, release);
@@ -692,7 +698,7 @@ bpress(XEvent *e)
 
 	/* Ctrl+click on a link opens it, whatever the program asked for */
 	if (btn == Button1 && (e->xbutton.state & ControlMask) &&
-	    !(e->xbutton.state & ShiftMask) && xlinkclick(evcol(e), evrow(e))) {
+	    !(e->xbutton.state & ShiftMask) && xlinkclick(xlogicalcol(evcol(e), evrow(e)), evrow(e))) {
 		linkclick = 1;
 		return;
 	}
@@ -724,14 +730,14 @@ bpress(XEvent *e)
 		dragscroll.from = dragscroll.e = *e;
 		b1snap = clicksnap(e);
 		if (b1click && (IS_SET(MODE_MOUSEMOTION) || IS_SET(MODE_MOUSEMANY)) &&
-		    isframe(getglyphat(evcol(e), evrow(e)).u)) {
+		    isframe(getglyphat(xlogicalcol(evcol(e), evrow(e)), evrow(e)).u)) {
 			b1click = 0;
 			b1app = 1;
 			selclear();
 			mousereport(e);
 			return;
 		}
-		selstart(evcol(e), evrow(e), b1snap);
+		selstart(xlogicalcol(evcol(e), evrow(e)), evrow(e), b1snap);
 	}
 }
 
@@ -1902,7 +1908,8 @@ ligchar(Rune r)
 
 /* The glyphs of cells [0, n) of one font and look, as the font joins them. */
 static void
-hbshaperun(XftGlyphFontSpec *specs, const Rune *runes, int n)
+hbshaperun(XftGlyphFontSpec *specs, const Rune *runes, int n,
+           hb_direction_t dir)
 {
 	static hb_buffer_t *buf;
 	static const hb_feature_t nokern = { HB_TAG('k','e','r','n'), 0, 0, (unsigned)-1 };
@@ -1916,13 +1923,14 @@ hbshaperun(XftGlyphFontSpec *specs, const Rune *runes, int n)
 
 	for (i = 0; i + 1 < (unsigned)n && !join; i++)
 		join = ligchar(runes[i]) && ligchar(runes[i + 1]);
-	if (!join || !(font = hbfont(specs[0].font)))
+	if ((!join && dir == HB_DIRECTION_LTR) ||
+	    !(font = hbfont(specs[0].font)))
 		return;
 	if (!buf)
 		buf = hb_buffer_create();
 	hb_buffer_clear_contents(buf);
 	hb_buffer_add_utf32(buf, runes, n, 0, n);
-	hb_buffer_set_direction(buf, HB_DIRECTION_LTR);
+	hb_buffer_set_direction(buf, dir);
 	hb_buffer_guess_segment_properties(buf);
 	hb_shape(font, buf, &nokern, 1);
 	info = hb_buffer_get_glyph_infos(buf, &ng);
@@ -1959,8 +1967,114 @@ hbligatures(XftGlyphFontSpec *specs, const Rune *runes, const Glyph **cells,
 		    (specs[i].font == dc.font.match || specs[i].font == dc.bfont.match ||
 		     specs[i].font == dc.ifont.match || specs[i].font == dc.ibfont.match) &&
 		    !(cells[i]->mode & (ATTR_WIDE | ATTR_IMAGE)))
-			hbshaperun(specs + i, runes + i, j - i);
+			hbshaperun(specs + i, runes + i, j - i, HB_DIRECTION_LTR);
 	}
+}
+
+/*
+ * Right-to-left text in a row segment: its runs are shaped as they
+ * are written (so Arabic letters join), and every glyph is put in
+ * the column it is shown in (bidi.h). The cells, and so copying and
+ * the cursor, stay in the order the program wrote them.
+ */
+static int bidirow; /* the row being drawn has right-to-left text */
+
+static void
+hbbidi(XftGlyphFontSpec *specs, const Rune *runes, const Glyph **cells,
+       int n)
+{
+	static int *type, *level, *visual, cap;
+	int i, j, x;
+
+	for (i = 0; i < n; i++)
+		if (bidirtl(runes[i]))
+			break;
+	if (i == n)
+		return;
+	if (n > cap) {
+		cap = n;
+		type = xrealloc(type, cap * sizeof(*type));
+		level = xrealloc(level, cap * sizeof(*level));
+		visual = xrealloc(visual, cap * sizeof(*visual));
+	}
+	if (!bidivisual(runes, n, type, level, visual))
+		return;
+	/* runs written right to left, of one font and look, shaped */
+	for (i = 0; i < n; i = j) {
+		for (j = i + 1; j < n && level[j] % 2 == level[i] % 2 &&
+		     specs[j].font == specs[i].font &&
+		     !ATTRCMP(*cells[j], *cells[i]) &&
+		     !(cells[j]->mode & (ATTR_WIDE | ATTR_IMAGE)); j++)
+			;
+		if (level[i] % 2 && specs[i].font &&
+		    !(cells[i]->mode & (ATTR_WIDE | ATTR_IMAGE)))
+			hbshaperun(specs + i, runes + i, j - i,
+			           HB_DIRECTION_RTL);
+	}
+	/* each glyph in the column it is shown in */
+	for (i = 0, x = specs[0].x; i < n; i++) {
+		specs[visual[i]].x = x;
+		x += win.cw * (cells[visual[i]]->mode & ATTR_WIDE ? 2 : 1);
+	}
+}
+
+/* Whether a row segment has right-to-left text in it. */
+static int
+xhasrtl(Line line, int x1, int x2)
+{
+	int x;
+
+	if (!bidi)
+		return 0;
+	for (x = x1; x < x2; x++)
+		if (!(line[x].mode & ATTR_IMAGE) && bidirtl(line[x].u))
+			return 1;
+	return 0;
+}
+
+/*
+ * The shown column of logical column x of row y, and the logical
+ * column of the cell shown in column x: the cursor and a click are
+ * on the glyph they are on, inside a right-to-left word too.
+ */
+static int
+xmapcol(int x, int y, int shown)
+{
+	static Rune *runes;
+	static int *width, *type, *level, *visual, cap;
+	int cols = win.cw ? win.tw / win.cw : 0, i;
+	Glyph g;
+
+	if (!bidi || cols < 1 || x < 0 || x >= cols)
+		return x;
+	if (cols > cap) {
+		cap = cols;
+		runes = xrealloc(runes, cap * sizeof(*runes));
+		width = xrealloc(width, cap * sizeof(*width));
+		type = xrealloc(type, cap * sizeof(*type));
+		level = xrealloc(level, cap * sizeof(*level));
+		visual = xrealloc(visual, cap * sizeof(*visual));
+	}
+	for (i = 0; i < cols; i++) {
+		g = getglyphat(i, y);
+		runes[i] = g.mode & (ATTR_WDUMMY | ATTR_IMAGE) ? ' ' : g.u;
+		width[i] = g.mode & ATTR_WDUMMY ? 0 :
+		           g.mode & ATTR_WIDE ? 2 : 1;
+	}
+	return shown ? bidishowncol(runes, width, cols, x, type, level, visual)
+	             : bidilogicalcol(runes, width, cols, x, type, level, visual);
+}
+
+static int
+xshowncol(int x, int y)
+{
+	return xmapcol(x, y, 1);
+}
+
+static int
+xlogicalcol(int x, int y)
+{
+	return xmapcol(x, y, 0);
 }
 
 /* Fontconfig's font for a character that the terminal's own (one of its
@@ -2181,6 +2295,8 @@ xmakeglyphfontspecs(XftGlyphFontSpec *specs, const Glyph *glyphs, int len, int x
 
 	if (ligatures && numspecs > 1)
 		hbligatures(specs, runes, cells, numspecs);
+	if (bidi && numspecs > 1)
+		hbbidi(specs, runes, cells, numspecs);
 	for (i = 0; i < numspecs; i++) {
 		if (isicon(runes[i]) && specs[i].font &&
 		    !(cells[i]->mode & (ATTR_WIDE | ATTR_IMAGE)))
@@ -2402,12 +2518,15 @@ xdrawglyphfontspecs(const XftGlyphFontSpec *specs, Glyph base, int len, int x, i
 		return;
 text:
 
-	/* Set the clip region because Xft is sometimes dirty. */
+	/* Set the clip region because Xft is sometimes dirty. In a row
+	 * with right-to-left text a glyph may be shown outside the run
+	 * of cells it was written in, so the whole row is its room. */
 	r.x = 0;
 	r.y = 0;
 	r.height = win.ch;
-	r.width = width;
-	XftDrawSetClipRectangles(xw.draw, winx, winy, &r, 1);
+	r.width = bidirow ? win.tw : width;
+	XftDrawSetClipRectangles(xw.draw, bidirow ? win.hborderpx : winx,
+	                         winy, &r, 1);
 
 	/* Decoration color. */
 	Color decor;
@@ -2631,6 +2750,8 @@ trailspan(int y, int *x1, int *x2)
 void
 xdrawtrail(int cx, int cy)
 {
+	if (cx >= 0)
+		cx = xshowncol(cx, cy);
 	struct timespec now;
 	Color *c = &dc.col[IS_SET(MODE_REVERSE) ? defaultrcs : defaultcs];
 	int moved = cx != caret.x || cy != caret.y, focus = IS_SET(MODE_FOCUSED) != 0;
@@ -2750,12 +2871,13 @@ void
 xdrawcursor(int cx, int cy, Glyph g, int ox, int oy, Glyph og)
 {
 	Color drawcol;
+	int sx = xshowncol(cx, cy), sox = ox >= 0 ? xshowncol(ox, oy) : -1;
 
 	/* remove the old cursor (ox < 0: it is not there any more) */
 	if (ox >= 0) {
 		if (selected(ox, oy))
 			xselected(&og);
-		xdrawglyph(og, ox, oy);
+		xdrawglyph(og, sox, oy);
 	}
 
 	if (IS_SET(MODE_HIDE) || caret.off)
@@ -2792,8 +2914,8 @@ xdrawcursor(int cx, int cy, Glyph g, int ox, int oy, Glyph og)
 	}
 
 	/* draw the new one */
-	xstale(win.hborderpx + cx * win.cw, win.vborderpx + cy * win.ch,
-	       win.hborderpx + (cx + 1) * win.cw, win.vborderpx + (cy + 1) * win.ch);
+	xstale(win.hborderpx + sx * win.cw, win.vborderpx + cy * win.ch,
+	       win.hborderpx + (sx + 1) * win.cw, win.vborderpx + (cy + 1) * win.ch);
 	if (IS_SET(MODE_FOCUSED)) {
 		switch (win.cursor) {
 		case 7: /* st extension */
@@ -2802,12 +2924,12 @@ xdrawcursor(int cx, int cy, Glyph g, int ox, int oy, Glyph og)
 		case 0: /* Blinking Block */
 		case 1: /* Blinking Block (Default) */
 		case 2: /* Steady Block */
-			xdrawglyph(g, cx, cy);
+			xdrawglyph(g, sx, cy);
 			break;
 		case 3: /* Blinking Underline */
 		case 4: /* Steady Underline */
 			XftDrawRect(xw.draw, &drawcol,
-					win.hborderpx + cx * win.cw,
+					win.hborderpx + sx * win.cw,
 					win.vborderpx + (cy + 1) * win.ch - \
 						MIN((int)cursorthickness, win.ch),
 					win.cw, MIN((int)cursorthickness, win.ch));
@@ -2815,26 +2937,26 @@ xdrawcursor(int cx, int cy, Glyph g, int ox, int oy, Glyph og)
 		case 5: /* Blinking bar */
 		case 6: /* Steady bar */
 			XftDrawRect(xw.draw, &drawcol,
-					win.hborderpx + cx * win.cw,
+					win.hborderpx + sx * win.cw,
 					win.vborderpx + cy * win.ch,
 					MIN((int)cursorthickness, win.cw), win.ch);
 			break;
 		}
 	} else {
 		XftDrawRect(xw.draw, &drawcol,
-				win.hborderpx + cx * win.cw,
+				win.hborderpx + sx * win.cw,
 				win.vborderpx + cy * win.ch,
 				win.cw - 1, 1);
 		XftDrawRect(xw.draw, &drawcol,
-				win.hborderpx + cx * win.cw,
+				win.hborderpx + sx * win.cw,
 				win.vborderpx + cy * win.ch,
 				1, win.ch - 1);
 		XftDrawRect(xw.draw, &drawcol,
-				win.hborderpx + (cx + 1) * win.cw - 1,
+				win.hborderpx + (sx + 1) * win.cw - 1,
 				win.vborderpx + cy * win.ch,
 				1, win.ch - 1);
 		XftDrawRect(xw.draw, &drawcol,
-				win.hborderpx + cx * win.cw,
+				win.hborderpx + sx * win.cw,
 				win.vborderpx + (cy + 1) * win.ch - 1,
 				win.cw, 1);
 	}
@@ -3001,9 +3123,10 @@ static void
 xdrawruns(Line line, int x1, int y1, int x2, XftGlyphFontSpec *specs,
 	  int numspecs, int images)
 {
-	int i, x, ox;
+	int i, x, ox, wasbidi = bidirow;
 	Glyph base, new;
 
+	bidirow = xhasrtl(line, x1, x2);
 	i = ox = 0;
 	for (x = x1; x < x2 && i < numspecs; x++) {
 		new = line[x];
@@ -3013,6 +3136,24 @@ xdrawruns(Line line, int x1, int y1, int x2, XftGlyphFontSpec *specs,
 			continue;
 		if (selected(x, y1))
 			xselected(&new);
+		if (bidirow && !(new.mode & ATTR_IMAGE)) {
+			/* its background (a selection, say) goes with the
+			 * glyph to the column it is shown in */
+			int vx;
+			if (i > 0) {
+				xdrawglyphfontspecs(specs, base, i, ox, y1);
+				if (images && base.mode & ATTR_IMAGE)
+					xdrawimages(base, line, ox, y1, x);
+				specs += i;
+				numspecs -= i;
+				i = 0;
+			}
+			vx = (specs[0].x - win.hborderpx) / win.cw;
+			xdrawglyphfontspecs(specs, new, 1, vx, y1);
+			specs++;
+			numspecs--;
+			continue;
+		}
 		if (i > 0 && ATTRCMP(base, new) &&
 		    !(isicon(line[x-1].u) && goeson(&base, &new))) {
 			xdrawglyphfontspecs(specs, base, i, ox, y1);
@@ -3032,6 +3173,7 @@ xdrawruns(Line line, int x1, int y1, int x2, XftGlyphFontSpec *specs,
 		xdrawglyphfontspecs(specs, base, i, ox, y1);
 	if (images && i > 0 && base.mode & ATTR_IMAGE)
 		xdrawimages(base, line, ox, y1, x);
+	bidirow = wasbidi;
 }
 
 /* Draw the images under the text (z < 0) of one row. */
@@ -3139,7 +3281,17 @@ xdrawline_cells(Line line, int x1, int y1, int x2)
 
 	if (!hasunder(under, x1, x2)) {
 		numspecs = xmakeglyphfontspecs(specs, &line[x1], x2 - x1, x1, y1);
-		xdrawruns(line, x1, y1, x2, specs, numspecs, 1);
+		if (xhasrtl(line, x1, x2)) {
+			/* backgrounds first, then the text: a glyph
+			 * shown in another run's columns is not painted
+			 * over by that run's background */
+			drawpass = 1;
+			xdrawruns(line, x1, y1, x2, specs, numspecs, 0);
+			drawpass = 2;
+			xdrawruns(line, x1, y1, x2, specs, numspecs, 1);
+			drawpass = 0;
+		} else
+			xdrawruns(line, x1, y1, x2, specs, numspecs, 1);
 		return;
 	}
 	if ((size_t)(y1 + 1) * x2 > rowspecscap) {

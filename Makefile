@@ -17,7 +17,7 @@ WLPARTS = wl-port/head.h wl-port/xwindow.h wl-port/shim.c wl-port/fonts.c \
 FRONT = front.h front.c
 X11OBJ = xobj/term.o xobj/x.o xobj/rowcolumn_diacritics_helpers.o xobj/graphics.o xobj/hot.o
 HDR = arg.h config.h term.h win.h graphics.h hot.h khash.h kvec.h
-XHDR = $(HDR) $(FRONT) settings.h kittyconf.h settle.h
+XHDR = $(HDR) $(FRONT) settings.h kittyconf.h settle.h bidi.h
 
 # both programs; `make wayland` or `make x11` for one
 all: wayland x11
