@@ -5606,6 +5606,12 @@ check_control_code:
 	// Set the width to 1 if it's an image placeholder character.
 	if (u == IMAGE_PLACEHOLDER_CHAR || u == IMAGE_PLACEHOLDER_CHAR_OLD)
 		width = 1;
+	/* an emoji by default is two cells, whatever the locale says */
+	if (width == 1 && isemojipresentation(u))
+		width = 2;
+	/* U+FE0F is no cell of its own, whatever the locale says */
+	if (u == 0xfe0f)
+		width = 0;
 
 	if (width == 0) {
 		// It's probably a combining char. Combining characters are not
@@ -5819,6 +5825,11 @@ runewidth(Rune u)
 
 	if (u >= LEN(seen))
 		return 3;
+	/* as in tputc, whatever the locale (and its cache) says */
+	if (u == 0xfe0f)
+		return 3;
+	if (isemojipresentation(u))
+		return 2;
 	if (!seen[u]) {
 		w = wcwidth(u);
 		if (w == -1)

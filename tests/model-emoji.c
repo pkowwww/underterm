@@ -51,6 +51,14 @@ static int fails;
 static void expect(const char *what, int ok) { if (!ok) { fprintf(stderr, "model-emoji: %s\n", what); fails++; } }
 static void put(const char *s) { twrite(s, strlen(s), 0); }
 int main(void) {
+	/* in the C locale wcwidth calls 🌑 one cell and U+FE0F a cell */
+	setlocale(LC_CTYPE, "C");
+	tnew(10, 3);
+	put("\xf0\x9f\x8c\x91" "b");            /* 🌑 b */
+	expect("🌑 is wide in any locale", term.line[0][0].u == 0x1f311 && (term.line[0][0].mode & ATTR_WIDE));
+	expect("b after 🌑", term.line[0][2].u == 'b' && term.c.x == 3);
+	put("\r\n\xe2\x9d\xa4\xef\xb8\x8f" "b");   /* ❤️ b */
+	expect("❤️ is wide in any locale", (term.line[1][0].mode & ATTR_WIDE) && term.line[1][2].u == 'b');
 	if (!setlocale(LC_CTYPE, "C.UTF-8") || wcwidth(0x65e5) != 2) { fprintf(stderr, "no UTF-8 locale\n"); return 1; }
 	tnew(10, 3);
 	put("a\xe2\x9d\xa4\xef\xb8\x8f" "b");            /* a ❤️ b */

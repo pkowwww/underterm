@@ -2101,7 +2101,7 @@ wldrawpreedit(void)
 	for (s = xw.preedit; *s && n < (int)LEN(g) - 1; s += l) {
 		if (!(l = utf8decode(s, &r, strlen(s))))
 			break;
-		w = wcwidth(r) == 2 ? 2 : 1;
+		w = wcwidth(r) == 2 || isemojipresentation(r) ? 2 : 1;
 		if (x + n + w > cols)
 			break;
 		g[n++] = (Glyph){ .u = r, .mode = ATTR_UNDERLINE | (w == 2 ? ATTR_WIDE : 0),

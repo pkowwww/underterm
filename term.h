@@ -257,6 +257,30 @@ int tunderspan(int, int *, int *, uint32_t *, uint32_t *, int *);
 int selectedrow(int);
 
 /*
+ * An emoji by default (Emoji_Presentation), two cells wide and colour
+ * without U+FE0F: 🌑, 🔥, ⭐. wcwidth says so only in some locales (in
+ * the C locale it says one cell for 🌑, and U+FE0F a cell of its own),
+ * so the width of these is not left to it.
+ */
+static inline int
+isemojipresentation(Rune u)
+{
+	return (u >= 0x231a && u <= 0x231b) || (u >= 0x23e9 && u <= 0x23ec) ||
+	       u == 0x23f0 || u == 0x23f3 || (u >= 0x25fd && u <= 0x25fe) ||
+	       (u >= 0x2614 && u <= 0x2615) || (u >= 0x2648 && u <= 0x2653) ||
+	       u == 0x267f || u == 0x2693 || u == 0x26a1 ||
+	       (u >= 0x26aa && u <= 0x26ab) || (u >= 0x26bd && u <= 0x26be) ||
+	       (u >= 0x26c4 && u <= 0x26c5) || u == 0x26ce || u == 0x26d4 ||
+	       u == 0x26ea || (u >= 0x26f2 && u <= 0x26f3) || u == 0x26f5 ||
+	       u == 0x26fa || u == 0x26fd || u == 0x2705 ||
+	       (u >= 0x270a && u <= 0x270b) || u == 0x2728 || u == 0x274c ||
+	       u == 0x274e || (u >= 0x2753 && u <= 0x2755) || u == 0x2757 ||
+	       (u >= 0x2795 && u <= 0x2797) || u == 0x27b0 || u == 0x27bf ||
+	       (u >= 0x2b1b && u <= 0x2b1c) || u == 0x2b50 || u == 0x2b55 ||
+	       (u >= 0x1f000 && u <= 0x1faff);
+}
+
+/*
  * A character that is an emoji when asked for (U+FE0F after it): text-style
  * by default, like ❤ or ☺. Then it is two cells wide and colour, as the
  * emoji presentation (and every app counting with Unicode's tables) has it.

@@ -1765,7 +1765,7 @@ xdrawtoast(void)
 	for (left = strlen(s); left && n < (int)LEN(g) - 1; s += l, left -= l) {
 		if (!(l = utf8decode(s, &r, left)))
 			break;
-		w = wcwidth(r) == 2 ? 2 : 1;
+		w = wcwidth(r) == 2 || isemojipresentation(r) ? 2 : 1;
 		g[n++] = (Glyph){ .u = r, .mode = ATTR_REVERSE | ATTR_BOLD | (w == 2 ? ATTR_WIDE : 0),
 		                  .fg = defaultfg, .bg = defaultbg };
 		if (w == 2)
@@ -2228,8 +2228,16 @@ xmakeglyphfontspecs(XftGlyphFontSpec *specs, const Glyph *glyphs, int len, int x
 			yp = winy + font->ascent;
 		}
 
+		/*
+		 * A two-cell emoji is drawn from a colour font, even when
+		 * the text font has a black-and-white glyph for it (🌑 in
+		 * DejaVu Sans, say): taken from there it would never reach
+		 * the colour fallback below.
+		 */
+		emoji = (mode & ATTR_WIDE) && isemojibase(rune);
+
 		/* Lookup character index with default font. */
-		glyphidx = charindex(font->match, rune);
+		glyphidx = emoji ? 0 : charindex(font->match, rune);
 		if (glyphidx) {
 			specs[numspecs].font = font->match;
 			specs[numspecs].glyph = glyphidx;
@@ -2243,14 +2251,11 @@ xmakeglyphfontspecs(XftGlyphFontSpec *specs, const Glyph *glyphs, int len, int x
 		}
 
 		/*
-		 * A two-cell emoji is drawn from a colour font. Fontconfig's
-		 * plain match can give a black-and-white one first (Noto
-		 * Emoji), and the font cache must not hand an emoji the text
-		 * font that drew the same character as text.
+		 * Fontconfig's plain match can give a black-and-white emoji
+		 * font first (Noto Emoji), and the font cache must not hand
+		 * an emoji the text font that drew the same character as
+		 * text.
 		 */
-		emoji = (mode & ATTR_WIDE) &&
-		        ((rune >= 0x2190 && rune <= 0x2bff) ||
-		         (rune >= 0x1f000 && rune <= 0x1faff));
 		want = frcflags | (emoji ? FRC_COLOR : 0);
 
 		/* Fallback on font cache, search the font cache for match. */
