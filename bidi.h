@@ -102,23 +102,14 @@ bidiclass(Rune r)
 	       BETWEEN(r, 0xf900, 0xfaff) || r >= 0x10000 ? BD_L : BD_ON;
 }
 
-/* Whether a character could be part of right-to-left text at all. */
-static int
-bidirtl(Rune r)
-{
-	int c = bidiclass(r);
-
-	return c == BD_R || c == BD_AL;
-}
-
 /*
- * The shown order of runes[0, n): visual[v] is the character shown
+ * The shown order of one paragraph, runes[0, n): visual[v] is the character shown
  * v-th from the left, level[i] its embedding level (odd: written
- * right to left). type is room for n classes. 0 when nothing in the
- * row goes right to left, and then visual and level are not set.
+ * right to left). type is room for n classes. 0 when nothing in it
+ * goes right to left, and then visual and level are not set.
  */
 static int
-bidivisual(const Rune *runes, int n, int *type, int *level, int *visual)
+bidipara(const Rune *runes, int n, int *type, int *level, int *visual)
 {
 	int i, j, last, strong, dir, max, base, from, to;
 
@@ -246,6 +237,37 @@ bidivisual(const Rune *runes, int n, int *type, int *level, int *visual)
 	}
 	for (i = 0; i < n; i++)
 		visual[i] += from;
+	return 1;
+}
+
+/*
+ * The same for a row. The lines of a frame part it: what is on each side of
+ * one is a paragraph of its own, so the panes of tmux and the columns of a
+ * table stay where they are.
+ */
+static int
+bidivisual(const Rune *runes, int n, int *type, int *level, int *visual)
+{
+	int i, j, k, turned;
+
+	for (i = 0; i < n && !isrtl(runes[i]); i++)
+		;
+	if (i == n)
+		return 0;
+	for (i = 0; i < n; i = j + 1) {
+		for (j = i; j < n && !BETWEEN(runes[j], 0x2500, 0x259f); j++)
+			;
+		turned = bidipara(runes + i, j - i, type + i, level + i,
+		                  visual + i);
+		for (k = i; k <= j && k < n; k++) {
+			if (!turned || k == j) {
+				visual[k] = k;
+				level[k] = 0;
+			} else {
+				visual[k] += i;
+			}
+		}
+	}
 	return 1;
 }
 

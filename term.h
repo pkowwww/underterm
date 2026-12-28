@@ -257,15 +257,20 @@ int tunderspan(int, int *, int *, uint32_t *, uint32_t *, int *);
 int selectedrow(int);
 
 /*
- * An emoji by default (Emoji_Presentation), two cells wide and colour
- * without U+FE0F: 🌑, 🔥, ⭐. wcwidth says so only in some locales (in
- * the C locale it says one cell for 🌑, and U+FE0F a cell of its own),
- * so the width of these is not left to it.
+ * An emoji by default (Emoji_Presentation in Unicode's emoji-data.txt), two
+ * cells wide and colour without U+FE0F: 🌑, 🔥, ⭐. wcwidth says so only in
+ * some locales (in the C locale it says one cell for 🌑, and U+FE0F a cell of
+ * its own), so the width of these is not left to it. Only these: 🖥, 🌡 and
+ * other pictures of the same blocks are one cell for every program. Not the
+ * letters flags are made of either: they are one cell each, two a flag.
  */
 static inline int
 isemojipresentation(Rune u)
 {
-	return (u >= 0x231a && u <= 0x231b) || (u >= 0x23e9 && u <= 0x23ec) ||
+	if (u < 0x231a || (u > 0x2b55 && u < 0x1f004) || u > 0x1faff)
+		return 0;
+	if (u < 0x10000)
+		return (u >= 0x231a && u <= 0x231b) || (u >= 0x23e9 && u <= 0x23ec) ||
 	       u == 0x23f0 || u == 0x23f3 || (u >= 0x25fd && u <= 0x25fe) ||
 	       (u >= 0x2614 && u <= 0x2615) || (u >= 0x2648 && u <= 0x2653) ||
 	       u == 0x267f || u == 0x2693 || u == 0x26a1 ||
@@ -276,8 +281,54 @@ isemojipresentation(Rune u)
 	       (u >= 0x270a && u <= 0x270b) || u == 0x2728 || u == 0x274c ||
 	       u == 0x274e || (u >= 0x2753 && u <= 0x2755) || u == 0x2757 ||
 	       (u >= 0x2795 && u <= 0x2797) || u == 0x27b0 || u == 0x27bf ||
-	       (u >= 0x2b1b && u <= 0x2b1c) || u == 0x2b50 || u == 0x2b55 ||
-	       (u >= 0x1f000 && u <= 0x1faff);
+	       (u >= 0x2b1b && u <= 0x2b1c) || u == 0x2b50 || u == 0x2b55;
+	return u == 0x1f004 || u == 0x1f0cf || u == 0x1f18e ||
+	       (u >= 0x1f191 && u <= 0x1f19a) || u == 0x1f201 ||
+	       u == 0x1f21a || u == 0x1f22f ||
+	       (u >= 0x1f232 && u <= 0x1f236) ||
+	       (u >= 0x1f238 && u <= 0x1f23a) ||
+	       (u >= 0x1f250 && u <= 0x1f251) ||
+	       (u >= 0x1f300 && u <= 0x1f320) ||
+	       (u >= 0x1f32d && u <= 0x1f335) ||
+	       (u >= 0x1f337 && u <= 0x1f37c) ||
+	       (u >= 0x1f37e && u <= 0x1f393) ||
+	       (u >= 0x1f3a0 && u <= 0x1f3ca) ||
+	       (u >= 0x1f3cf && u <= 0x1f3d3) ||
+	       (u >= 0x1f3e0 && u <= 0x1f3f0) || u == 0x1f3f4 ||
+	       (u >= 0x1f3f8 && u <= 0x1f43e) || u == 0x1f440 ||
+	       (u >= 0x1f442 && u <= 0x1f4fc) ||
+	       (u >= 0x1f4ff && u <= 0x1f53d) ||
+	       (u >= 0x1f54b && u <= 0x1f54e) ||
+	       (u >= 0x1f550 && u <= 0x1f567) || u == 0x1f57a ||
+	       (u >= 0x1f595 && u <= 0x1f596) || u == 0x1f5a4 ||
+	       (u >= 0x1f5fb && u <= 0x1f64f) ||
+	       (u >= 0x1f680 && u <= 0x1f6c5) || u == 0x1f6cc ||
+	       (u >= 0x1f6d0 && u <= 0x1f6d2) ||
+	       (u >= 0x1f6d5 && u <= 0x1f6d8) ||
+	       (u >= 0x1f6dc && u <= 0x1f6df) ||
+	       (u >= 0x1f6eb && u <= 0x1f6ec) ||
+	       (u >= 0x1f6f4 && u <= 0x1f6fc) ||
+	       (u >= 0x1f7e0 && u <= 0x1f7eb) || u == 0x1f7f0 ||
+	       (u >= 0x1f90c && u <= 0x1f93a) ||
+	       (u >= 0x1f93c && u <= 0x1f945) ||
+	       (u >= 0x1f947 && u <= 0x1f9ff) ||
+	       (u >= 0x1fa70 && u <= 0x1fa7c) ||
+	       (u >= 0x1fa80 && u <= 0x1fa8a) ||
+	       (u >= 0x1fa8e && u <= 0x1fac6) || u == 0x1fac8 ||
+	       (u >= 0x1facd && u <= 0x1fadc) ||
+	       (u >= 0x1fadf && u <= 0x1faea) ||
+	       (u >= 0x1faef && u <= 0x1faf8);
+}
+
+/*
+ * A character of text that goes right to left (Hebrew, Arabic and their
+ * neighbours), or near enough: bidi.h looks closer.
+ */
+static inline int
+isrtl(Rune u)
+{
+	return u >= 0x590 && (u <= 0x8ff || BETWEEN(u, 0xfb1d, 0xfdff) ||
+	       BETWEEN(u, 0xfe70, 0xfefc));
 }
 
 /*

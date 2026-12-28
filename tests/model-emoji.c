@@ -59,6 +59,8 @@ int main(void) {
 	expect("b after 🌑", term.line[0][2].u == 'b' && term.c.x == 3);
 	put("\r\n\xe2\x9d\xa4\xef\xb8\x8f" "b");   /* ❤️ b */
 	expect("❤️ is wide in any locale", (term.line[1][0].mode & ATTR_WIDE) && term.line[1][2].u == 'b');
+	put("\r\n\xf0\x9f\x96\xa5" "b");            /* 🖥 b: text by default */
+	expect("🖥 is one cell", !(term.line[2][0].mode & ATTR_WIDE) && term.line[2][1].u == 'b');
 	if (!setlocale(LC_CTYPE, "C.UTF-8") || wcwidth(0x65e5) != 2) { fprintf(stderr, "no UTF-8 locale\n"); return 1; }
 	tnew(10, 3);
 	put("a\xe2\x9d\xa4\xef\xb8\x8f" "b");            /* a ❤️ b */

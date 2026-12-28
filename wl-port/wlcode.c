@@ -1293,6 +1293,8 @@ wblur(void)
 	if (!xw.blurmgr || !xw.surface || want == xw.blurred)
 		return;
 	xw.blurred = want;
+	if (!want && !xw.blur)
+		return; /* never asked for */
 	if (!xw.blur)
 		xw.blur = ext_background_effect_manager_v1_get_background_effect(
 				xw.blurmgr, xw.surface);

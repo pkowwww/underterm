@@ -5825,13 +5825,9 @@ runewidth(Rune u)
 
 	if (u >= LEN(seen))
 		return 3;
-	/* as in tputc, whatever the locale (and its cache) says */
-	if (u == 0xfe0f)
-		return 3;
-	if (isemojipresentation(u))
-		return 2;
 	if (!seen[u]) {
-		w = wcwidth(u);
+		/* (as in tputc, whatever the locale says) */
+		w = u == 0xfe0f ? 0 : isemojipresentation(u) ? 2 : wcwidth(u);
 		if (w == -1)
 			w = 1;
 		seen[u] = ISCONTROL(u) || !BETWEEN(w, 1, 2) || diacritic_to_num(u) ||
@@ -6777,6 +6773,18 @@ tlay(void)
 #define SHOWNBLANK(l, sh, x) (SHOWNSAME(l, sh, x) && (l)[x].u == ' ' && \
 		!(l)[x].mode)
 
+/* Whether a row has text that goes right to left. */
+static int
+rowrtl(Line l)
+{
+	int x;
+
+	for (x = 0; x < term.col; x++)
+		if (isrtl(l[x].u))
+			return 1;
+	return 0;
+}
+
 void
 drawregion(int x1, int y1, int x2, int y2)
 {
@@ -6815,7 +6823,9 @@ drawregion(int x1, int y1, int x2, int y2)
 				term.dirty[y] = 0, softbot = -1;
 				continue;
 			}
-			if (ext)
+			/* text that goes right to left is shown in other
+			 * columns than its own (bidi.h): so is what changed */
+			if (ext || rowrtl(l) || rowrtl(sh))
 				goto whole;
 			/*
 			 * Only the cells from the first that changed to the last
@@ -6961,7 +6971,12 @@ draw(void)
 	 * a piece of another glyph there.
 	 */
 	gone = !term.curdrawn;
-	if (term.curdrawn && term.shownok[term.ocy] && !term.shownext[term.ocy]) {
+	if (term.curdrawn && rowrtl(term.line[term.ocy])) {
+		/* it was over a glyph of another column: all of the row */
+		term.shownok[term.ocy] = 0;
+		term.dirty[term.ocy] |= 1;
+		gone = 1;
+	} else if (term.curdrawn && term.shownok[term.ocy] && !term.shownext[term.ocy]) {
 		l = term.line[term.ocy];
 		if ((term.ocx > 0 && l[term.ocx-1].u != ' ') ||
 		    (term.ocx < term.col-1 && l[term.ocx+1].u != ' ')) {

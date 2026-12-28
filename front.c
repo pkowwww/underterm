@@ -1987,7 +1987,7 @@ hbbidi(XftGlyphFontSpec *specs, const Rune *runes, const Glyph **cells,
 	int i, j, x;
 
 	for (i = 0; i < n; i++)
-		if (bidirtl(runes[i]))
+		if (isrtl(runes[i]))
 			break;
 	if (i == n)
 		return;
@@ -2027,7 +2027,7 @@ xhasrtl(Line line, int x1, int x2)
 	if (!bidi)
 		return 0;
 	for (x = x1; x < x2; x++)
-		if (!(line[x].mode & ATTR_IMAGE) && bidirtl(line[x].u))
+		if (!(line[x].mode & ATTR_IMAGE) && isrtl(line[x].u))
 			return 1;
 	return 0;
 }
@@ -2046,6 +2046,10 @@ xmapcol(int x, int y, int shown)
 	Glyph g;
 
 	if (!bidi || cols < 1 || x < 0 || x >= cols)
+		return x;
+	for (i = 0; i < cols && !isrtl(getglyphat(i, y).u); i++)
+		;
+	if (i == cols)
 		return x;
 	if (cols > cap) {
 		cap = cols;
