@@ -50,6 +50,9 @@ underterm \- a fast terminal for Wayland and X11
 .PP
 .B underterm
 .B \-\-update
+.PP
+.B underterm
+.B \-\-upgrade
 .SH DESCRIPTION
 .B underterm
 is a simple terminal emulator.
@@ -60,6 +63,18 @@ opens no window: the windows of
 .B underterm
 there are (on Wayland, version 1.5.0 or newer) go on as this version, with what
 runs in them. Those that cannot are left as they are, and counted.
+.TP
+.B \-\-upgrade
+opens no window: downloads the newest release from GitHub with
+.BR curl (1)
+or
+.BR wget (1),
+checks its SHA-256, installs it over this one and does what
+.B \-\-update
+does. This is for a version from the
+.I install.sh
+of a release; for one from a package it says which command updates it. Nothing
+looks for a new version unless this is run.
 .TP
 .B \-a
 disable alternate screens in terminal

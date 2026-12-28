@@ -10,4 +10,5 @@ static void kpress(KeySym, uint, char *, int);
 #include "front.c"
 #include "wl-port/titlebar.c"
 #include "wl-port/hot.c"
+#include "upgrade.h"
 #include "wl-port/wlcode.c"

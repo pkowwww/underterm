@@ -17,7 +17,7 @@ WLPARTS = wl-port/head.h wl-port/xwindow.h wl-port/shim.c wl-port/fonts.c \
 FRONT = front.h front.c
 X11OBJ = xobj/term.o xobj/x.o xobj/rowcolumn_diacritics_helpers.o xobj/graphics.o xobj/hot.o
 HDR = arg.h config.h term.h win.h graphics.h hot.h khash.h kvec.h
-XHDR = $(HDR) $(FRONT) settings.h kittyconf.h settle.h bidi.h
+XHDR = $(HDR) $(FRONT) upgrade.h upgrade.inc settings.h kittyconf.h settle.h bidi.h
 
 # both programs; `make wayland` or `make x11` for one
 all: wayland x11
@@ -26,6 +26,13 @@ x11: underterm-x11
 
 config.h:
 	cp config.def.h config.h
+
+# --upgrade: the script as a string in the programs
+upgrade.inc: upgrade.sh config.h config.def.h Makefile
+	sed 's/\\/\\\\/g; s/"/\\"/g; s/.*/"&\\n"/' upgrade.sh > $@.new
+	cmp -s config.h config.def.h && own=0 || own=1; \
+		{ echo "#define OWNCONFIG $$own"; cat $@.new; } > $@
+	rm -f $@.new
 
 # Wayland
 wlobj/protocols.stamp: Makefile
@@ -83,7 +90,7 @@ check:
 	sh tests/run.sh
 
 clean:
-	rm -rf wlobj xobj underterm underterm-x11
+	rm -rf wlobj xobj underterm underterm-x11 upgrade.inc
 
 # installs the programs that were built
 install:

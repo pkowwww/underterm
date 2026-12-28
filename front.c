@@ -4235,5 +4235,6 @@ usage(void)
 #ifdef WAYLAND
 	    "       underterm --update\n"
 #endif
-	    , argv0, argv0);
+	    "       %s --upgrade\n"
+	    , argv0, argv0, argv0);
 }

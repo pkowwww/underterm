@@ -2,6 +2,7 @@
 wlobj/
 xobj/
 config.h
+upgrade.inc
 underterm
 underterm-x11
 tests/bin/

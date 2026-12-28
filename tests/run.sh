@@ -78,6 +78,7 @@ streams() {
 }
 (streams) >"$out/model-stream.log" 2>&1 &
 jobs="$jobs $!:model-stream"
+run upgrade sh tests/upgrade.sh
 run bidi "$out/bidi"
 run model-history "$out/model-history" 600
 run model-draw "$out/model-draw" 1000

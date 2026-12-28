@@ -3408,6 +3408,8 @@ main(int argc, char *argv[])
 	argv0 = argv[0];
 	if (argc == 2 && !strcmp(argv[1], "--update"))
 		return hotupdate();
+	if (argc == 2 && !strcmp(argv[1], "--upgrade"))
+		return upgrade();
 	hotstart();
 	xw.l = xw.t = 0;
 	xw.isfixed = False;
