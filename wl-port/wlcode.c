@@ -639,8 +639,10 @@ xdrawline_back(Line line, int x1, int y1, int x2)
 	int px2 = x2 == xw.cols ? win.w : MIN(win.hborderpx + x2 * win.cw, win.w);
 	uint32_t bg = wbackground();
 
-	end = end >= win.vborderpx + win.th ? win.h : end;
+	end = MIN(end >= win.vborderpx + win.th ? win.h : end, win.h);
 	y = y1 == 0 ? 0 : MIN(y, end);
+	if (y >= end)
+		return; /* below the window's edge (held) */
 
 	plain = !selectedrow(y1) && !hasunder(tunderline(y1), 0, xw.cols);
 	/* the last cell that is not blank, and the one a glyph may reach in */
@@ -1831,9 +1833,13 @@ wlsize(int lw, int lh, int force)
 	}
 	/* told again the size it has (the window got or lost the focus,
 	 * say): nothing to do, and what is drawn stays */
-	if (w == win.w && h == win.h && (xw.buf || xw.resting) && !force)
+	if (w == win.w && h == win.h && (xw.buf || xw.resting) && !force &&
+	    (!held.on || xw.resizing))
 		return;
-	cresize(w, h);
+	if (xw.resizing && resizedelay && !force)
+		cresizelater(w, h);
+	else
+		cresize(w, h);
 	xw.need = 2;
 }
 
@@ -2893,10 +2899,11 @@ tlconfigure(void *data, struct xdg_toplevel *t, int32_t w, int32_t h,
 
 	xw.pw = w;
 	xw.ph = h;
-	xw.covers = tb.full = tb.max = 0;
+	xw.covers = tb.full = tb.max = xw.resizing = 0;
 	wl_array_for_each(s, states) {
 		tb.full |= *s == XDG_TOPLEVEL_STATE_FULLSCREEN;
 		tb.max |= *s == XDG_TOPLEVEL_STATE_MAXIMIZED;
+		xw.resizing |= *s == XDG_TOPLEVEL_STATE_RESIZING;
 		if (*s == XDG_TOPLEVEL_STATE_FULLSCREEN || *s == XDG_TOPLEVEL_STATE_MAXIMIZED)
 			xw.covers = 1;
 	}
@@ -3245,6 +3252,13 @@ run(void)
 			timeout = timeout < 0 ? graphics_next_redraw_delay
 					      : MIN(timeout,
 						    graphics_next_redraw_delay);
+
+		if (held.on)
+			clock_gettime(CLOCK_MONOTONIC, &now);
+		if (heldtick(&now, &timeout)) {
+			xw.need = 2;
+			timeout = 0;
+		}
 
 		/* nothing to wait for: spare buffers go after a while, and
 		 * then the picture of the window, and with each what else is

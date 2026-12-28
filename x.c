@@ -1034,10 +1034,22 @@ cmessage(XEvent *e)
 void
 resize(XEvent *e)
 {
+	static struct timespec last;
+	static int quick;
+	struct timespec now;
+
 	if (e->xconfigure.width == win.w && e->xconfigure.height == win.h)
 		return;
 
-	cresize(e->xconfigure.width, e->xconfigure.height);
+	/* X does not say that the user is at it with the mouse: a third size
+	 * at once is taken for that */
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	quick = TIMEDIFF(now, last) < 100 ? quick + 1 : 0;
+	last = now;
+	if (resizedelay && (held.on || quick > 1))
+		cresizelater(e->xconfigure.width, e->xconfigure.height);
+	else
+		cresize(e->xconfigure.width, e->xconfigure.height);
 }
 
 /* The user's files changed: what they set now shows. */
@@ -1129,6 +1141,11 @@ run(void)
 			timeout = timeout < 0 ? graphics_next_redraw_delay
 					      : MIN(timeout,
 						    graphics_next_redraw_delay);
+
+		if (held.on)
+			clock_gettime(CLOCK_MONOTONIC, &now);
+		if (heldtick(&now, &timeout))
+			timeout = 0;
 
 		trim = timeout >= 0 ? 0 : packing || tfindcold() ? 3 :
 		       quiet < 2 ? quiet + 1 : 0;

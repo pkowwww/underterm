@@ -432,6 +432,7 @@ static struct {
 	uchar b[64];    /* each as findbyte has it */
 } find;
 int histsize = HISTSIZE;
+int termpartly; /* the window is smaller than the rows for now, or larger */
 static Selection sel;
 /*
  * A selection dragged on through a program that scrolls by itself (a pager on
@@ -7228,6 +7229,11 @@ draw(void)
 		for (; x1 <= MIN(x2, term.col - 1); x1++)
 			term.shown[i][x1].u = ~(Rune)0;
 		term.dirty[i] |= 1;
+	}
+	if (pend.n && termpartly) {
+		/* some of these rows have no pixels that could be moved */
+		tdirtrows(pend.top, pend.bot);
+		pend.n = 0;
 	}
 	if (pend.n) {
 		tshownmove(pend.top, pend.bot, pend.n);

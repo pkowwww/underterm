@@ -134,6 +134,7 @@ typedef struct {
 	int lwhole;             /* the height with a title bar of ours */
 	int given;              /* ... which the compositor chose */
 	int pw, ph;             /* the size of a configure not yet acknowledged */
+	int resizing;           /* the user is at it with the mouse */
 	int configured;
 	int cols, rows;
 	int ttyup;

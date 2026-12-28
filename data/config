@@ -133,6 +133,9 @@
 # from the program), at most max-latency when it does not
 #min-latency = 2
 #max-latency = 8
+# while the window is being resized the text stays as it is; it is fitted to the
+# window once that kept its size for so many ms (0: at every step)
+#resize-delay = 100
 # pictures kept in memory, and their files, in MB
 #picture-memory = 300
 #picture-files = 300

@@ -216,6 +216,13 @@ static float trailfast = 0.1f, trailslow = 0.4f;
 static uint traildist = 2;
 /* what opens a link that is Ctrl+clicked (the address is its argument) */
 static char *linkopen = "xdg-open";
+/* while the window is being resized the text stays as it is, and is fitted to
+ * the window once that had the same size for so many ms (0: at every step) */
+static uint resizedelay = 100;
+static struct {
+	int on;             /* the text is of another size than the window */
+	struct timespec at; /* since then the window has its size */
+} held;
 /* rows a notch of the wheel moves the view by; 0: as config.h has it */
 static int wheellines = 0;
 

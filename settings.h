@@ -648,6 +648,7 @@ static struct setting {
 	{ "link-open",         SET_TEXT,    &linkopen },
 	{ "min-latency",       SET_DOUBLE,  &minlatency, 0, 1000 },
 	{ "max-latency",       SET_DOUBLE,  &maxlatency, 1, 1000 },
+	{ "resize-delay",      SET_UINT,    &resizedelay, 0, 1000 },
 	{ "picture-memory",    SET_MB,      &graphics_max_total_ram_size, 1, 3000 },
 	{ "picture-files",     SET_MB,      &graphics_total_file_cache_size, 1, 3000 },
 	/* of a window that is opened */

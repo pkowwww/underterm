@@ -936,6 +936,7 @@ cresize(int width, int height)
 {
 	int col, row;
 
+	held.on = termpartly = 0;
 	if (width != 0)
 		win.w = width;
 	if (height != 0)
@@ -957,6 +958,41 @@ cresize(int width, int height)
 	xresize(col, row);
 	ttyresize(win.tw, win.th);
 }
+
+#ifndef __ANDROID__
+/*
+ * The window has another size and more are to come: only its picture gets it.
+ * The columns and rows, and where they begin, are fitted once it stays (held):
+ * at every step the text would jump by a row, or be wrapped anew.
+ */
+static void
+cresizelater(int width, int height)
+{
+	win.w = width;
+	win.h = height;
+	held.on = termpartly = 1;
+	clock_gettime(CLOCK_MONOTONIC, &held.at);
+	xresize(win.tw / win.cw, win.th / win.ch);
+	tfulldirt();
+}
+
+/* The text is fitted if it is time, or the timeout is until then. */
+static int
+heldtick(const struct timespec *now, double *timeout)
+{
+	double left;
+
+	if (!held.on)
+		return 0;
+	left = resizedelay - TIMEDIFF((*now), held.at);
+	if (left > 0) {
+		*timeout = *timeout < 0 ? left : MIN(*timeout, left);
+		return 0;
+	}
+	cresize(0, 0);
+	return 1;
+}
+#endif
 
 
 ushort
@@ -1069,6 +1105,8 @@ xstale(int x1, int y1, int x2, int y2)
 void
 xclear(int x1, int y1, int x2, int y2)
 {
+	if (x1 >= x2 || y1 >= y2)
+		return;
 	xstale(x1, y1, x2, y2);
 	XftDrawBackground(xw.draw,
 			&dc.col[IS_SET(MODE_REVERSE)? defaultfg : defaultbg],
@@ -2970,6 +3008,9 @@ xdrawglyphfontspecs(const XftGlyphFontSpec *specs, Glyph base, int len, int x, i
 	XRenderColor colfg, colbg;
 	XRectangle r;
 
+	if (winy >= win.h || winx >= win.w)
+		return; /* outside of the window (held) */
+
 	/* Fallback on color display for attributes not supported by the font */
 	if (base.mode & (ATTR_ITALIC | ATTR_BOLD)) {
 		const Font *f = xstyledfont(base.mode);
@@ -3931,7 +3972,8 @@ xflushunder(void)
 void
 xdrawline_front(Line line, int x1, int y1, int x2)
 {
-	if (!hasunder(tunderline(y1), x1, x2) || x2 != specstride ||
+	if (win.vborderpx + y1 * win.ch >= win.h || /* (held) */
+	    !hasunder(tunderline(y1), x1, x2) || x2 != specstride ||
 	    rownumspecs[y1] < 0)
 		return;
 	drawpass = 2;
