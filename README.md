@@ -100,19 +100,19 @@ Read these with their conditions in mind:
 For Linux there are archives with both programs on the [releases page](https://github.com/tarilka0gg/underterm/releases/latest): `linux-x86_64` for any 64-bit Intel or AMD processor, `linux-aarch64` for 64-bit ARM.
 
 ```sh
-tar xf underterm-1.7.1-linux-x86_64.tar.xz
-underterm-1.7.1-linux-x86_64/install.sh      # into ~/.local: programs, terminal description, menu entry, icon, list of the settings
+tar xf underterm-1.7.2-linux-x86_64.tar.xz
+underterm-1.7.2-linux-x86_64/install.sh      # into ~/.local: programs, terminal description, menu entry, icon, list of the settings
 ```
 
-It needs glibc 2.38 or newer (Ubuntu 24.04, Debian 13, Fedora 39 and later) and the usual desktop libraries: Wayland, xkbcommon, pixman, fontconfig, freetype, HarfBuzz and libpng for `underterm`; Xlib, Xft, HarfBuzz and imlib2 for `underterm-x11`.
+It needs glibc 2.38 or newer (Ubuntu 24.04, Debian 13, Fedora 39 and later; not Alpine, which has [its own package](#alpine-linux)) and the usual desktop libraries: Wayland, xkbcommon, pixman, fontconfig, freetype, HarfBuzz and libpng for `underterm`; Xlib, Xft, HarfBuzz and imlib2 for `underterm-x11`.
 
 ### Arch Linux
 
 A package is with each release:
 
 ```sh
-curl -LO https://github.com/tarilka0gg/underterm/releases/download/v1.7.1/underterm-1.7.1-1-x86_64.pkg.tar.zst
-sudo pacman -U underterm-1.7.1-1-x86_64.pkg.tar.zst
+curl -LO https://github.com/tarilka0gg/underterm/releases/download/v1.7.2/underterm-1.7.2-1-x86_64.pkg.tar.zst
+sudo pacman -U underterm-1.7.2-1-x86_64.pkg.tar.zst
 ```
 
 or build it yourself:
@@ -123,6 +123,22 @@ cd underterm/packaging/arch && makepkg -si
 ```
 
 It is not in the AUR.
+
+### Alpine Linux
+
+A package is with each release, for Alpine 3.22 and newer on `x86_64` and `aarch64`:
+
+```sh
+wget https://github.com/tarilka0gg/underterm/releases/download/v1.7.2/underterm-1.7.2-r0-$(uname -m).apk
+doas apk add --allow-untrusted ./underterm-1.7.2-r0-$(uname -m).apk
+```
+
+(`--allow-untrusted` because it is not from Alpine's own servers and signed with a key your system does not know.) To build it yourself, with `alpine-sdk` and your user in the group `abuild`:
+
+```sh
+git clone https://github.com/tarilka0gg/underterm
+cd underterm/packaging/alpine && abuild -r
+```
 
 ### NixOS and Nix
 

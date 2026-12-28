@@ -7,3 +7,6 @@ underterm-x11
 tests/bin/
 android/obj/
 android/out/
+packaging/alpine/out/
+packaging/alpine/src/
+packaging/alpine/pkg/

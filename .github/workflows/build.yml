@@ -68,3 +68,24 @@ jobs:
         with:
           name: window-${{ matrix.arch }}
           path: window.png
+
+  alpine:
+    name: Alpine (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, os: ubuntu-24.04 }
+          - { arch: aarch64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build, check and open a window
+        run: docker run --rm -v "$PWD:/src" alpine:3.22 sh /src/packaging/alpine/docker.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: underterm-alpine-${{ matrix.arch }}
+          path: packaging/alpine/out/
+          if-no-files-found: error
