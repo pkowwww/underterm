@@ -69,6 +69,7 @@ typedef struct {
 	struct ext_background_effect_manager_v1 *blurmgr;
 	struct ext_background_effect_surface_v1 *blur;
 	int blurred;
+	int blurcap;   /* the desktop says it can blur (ext-background-effect) */
 	struct wp_viewporter *viewporter;
 	struct wp_fractional_scale_manager_v1 *fracmgr;
 	struct wl_data_device_manager *ddm;

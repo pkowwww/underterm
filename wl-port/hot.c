@@ -261,6 +261,8 @@ hotletgo(void)
 	GO(xw.viewport, wp_viewport_destroy);
 	GO(xw.fracscale, wp_fractional_scale_v1_destroy);
 	GO(xw.blur, ext_background_effect_surface_v1_destroy);
+	xw.blurred = 0;
+	xw.blurcap = 0;
 	GO(xw.cursorsurface, wl_surface_destroy);
 	GO(xw.cursortheme, wl_cursor_theme_destroy);
 	GO(xw.fracmgr, wp_fractional_scale_manager_v1_destroy);

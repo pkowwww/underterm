@@ -1280,14 +1280,17 @@ wdot(void)
 }
 
 /* The desktop is asked to blur what is behind the window, or no more to: once,
- * for all of it, whatever its size will be. */
+ * for all of it, whatever its size will be. Only while it says it can: the
+ * capabilities come when the manager is bound and whenever they change, and
+ * when blur goes away the desktop stops applying it even if it was set, so
+ * when it comes back it is asked for again. */
 static void
 wblur(void)
 {
 	struct wl_region *all;
-	int want = !solid && bgblur;
+	int want = !solid && bgblur && xw.blurcap;
 
-	if (!xw.blurmgr || want == xw.blurred)
+	if (!xw.blurmgr || !xw.surface || want == xw.blurred)
 		return;
 	xw.blurred = want;
 	if (!xw.blur)
@@ -1297,7 +1300,28 @@ wblur(void)
 	wl_region_add(all, 0, 0, 1 << 20, 1 << 20);
 	ext_background_effect_surface_v1_set_blur_region(xw.blur, want ? all : NULL);
 	wl_region_destroy(all);
+	/* the region is double-buffered: it shows from the next commit, which
+	 * a change of capability alone would otherwise wait for */
+	if (xw.configured)
+		wl_surface_commit(xw.surface);
 }
+
+static void
+blurcaps(void *data, struct ext_background_effect_manager_v1 *mgr,
+         uint32_t flags)
+{
+	int cap = !!(flags & EXT_BACKGROUND_EFFECT_MANAGER_V1_CAPABILITY_BLUR);
+
+	if (cap == xw.blurcap)
+		return;
+	xw.blurcap = cap;
+	xw.blurred = -1; /* asked for again, whichever way it went */
+	wblur();
+}
+
+static const struct ext_background_effect_manager_v1_listener blurlistener = {
+	.capabilities = blurcaps,
+};
 
 /*
  * The picture behind the text (background-image) is a layer under the window,
@@ -2957,8 +2981,11 @@ regglobal(void *data, struct wl_registry *r, uint32_t name, const char *iface,
 		xw.seat = wl_registry_bind(r, name, &wl_seat_interface, MIN(ver, 8));
 	else if (!strcmp(iface, zxdg_decoration_manager_v1_interface.name))
 		xw.decomgr = wl_registry_bind(r, name, &zxdg_decoration_manager_v1_interface, 1);
-	else if (!strcmp(iface, ext_background_effect_manager_v1_interface.name))
+	else if (!strcmp(iface, ext_background_effect_manager_v1_interface.name)) {
 		xw.blurmgr = wl_registry_bind(r, name, &ext_background_effect_manager_v1_interface, 1);
+		ext_background_effect_manager_v1_add_listener(xw.blurmgr,
+		                                              &blurlistener, NULL);
+	}
 	else if (!strcmp(iface, wp_viewporter_interface.name))
 		xw.viewporter = wl_registry_bind(r, name, &wp_viewporter_interface, 1);
 	else if (!strcmp(iface, wp_fractional_scale_manager_v1_interface.name))
