@@ -611,6 +611,7 @@ static struct setting {
 	{ "text-gamma",        SET_FLOAT,   &textgamma, 1, 3 },
 	{ "faint-blend",       SET_BOOL,    &faintblend },
 	{ "ligatures",         SET_BOOL,    &ligatures },
+	{ "box-drawing",       SET_BOOL,    &ownboxes },
 	{ "bidi",              SET_BOOL,    &bidi },
 	{ "braille-dot",       SET_FLOAT,   &brailledot, 0.1, 1 },
 	{ "blink-time",        SET_UINT,    &blinktimeout, 0, 10000 },

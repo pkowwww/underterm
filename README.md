@@ -23,6 +23,7 @@ What it does:
 - **Pictures from the clipboard**: Ctrl+V with a picture copied reaches the program inside, so one that takes pictures (`chat`, for one) can fetch it.
 - **Prompt marks** (OSC 133): Ctrl+Shift+Up and Ctrl+Shift+Down jump to the prompt before and after.
 - **Ligatures**: `->`, `=>`, `!=` and the like as the font joins them (HarfBuzz); only runs with such pairs are shaped, so plain text costs nothing more.
+- **Characters put together**: accents that come as characters of their own, emoji made of several (families, skin colours, flags, keys) and the marks of Thai, Hebrew or Arabic share the cell they belong to, and are copied as they came. Lines and blocks are drawn to the pixel, so frames and bars have no gaps.
 - **Right-to-left text**: Persian, Arabic and Hebrew are shaped (so the letters join) and shown in reading order, numbers and embedded left-to-right words in their place. The cells stay in the order the program wrote them, so copying and searching still work on that order; the cursor, a selection and a click are on the glyph they are on, inside a right-to-left word too. `bidi = false` turns it off for programs that put right-to-left text in order themselves.
 - **Icons of patched fonts** (Nerd Fonts) are whole: one wider than its cell goes on into a blank after it, whatever the colours are, and without room it is made to fit (on Wayland).
 - **A cursor that blinks**, if you want, and **a trail** behind one that jumps: see [the cursor](#the-cursor).
@@ -99,8 +100,8 @@ Read these with their conditions in mind:
 For Linux there are archives with both programs on the [releases page](https://github.com/tarilka0gg/underterm/releases/latest): `linux-x86_64` for any 64-bit Intel or AMD processor, `linux-aarch64` for 64-bit ARM.
 
 ```sh
-tar xf underterm-1.6.3-linux-x86_64.tar.xz
-underterm-1.6.3-linux-x86_64/install.sh      # into ~/.local: programs, terminal description, menu entry, icon, list of the settings
+tar xf underterm-1.7.0-linux-x86_64.tar.xz
+underterm-1.7.0-linux-x86_64/install.sh      # into ~/.local: programs, terminal description, menu entry, icon, list of the settings
 ```
 
 It needs glibc 2.38 or newer (Ubuntu 24.04, Debian 13, Fedora 39 and later) and the usual desktop libraries: Wayland, xkbcommon, pixman, fontconfig, freetype, HarfBuzz and libpng for `underterm`; Xlib, Xft, HarfBuzz and imlib2 for `underterm-x11`.
@@ -110,8 +111,8 @@ It needs glibc 2.38 or newer (Ubuntu 24.04, Debian 13, Fedora 39 and later) and 
 A package is with each release:
 
 ```sh
-curl -LO https://github.com/tarilka0gg/underterm/releases/download/v1.6.3/underterm-1.6.3-1-x86_64.pkg.tar.zst
-sudo pacman -U underterm-1.6.3-1-x86_64.pkg.tar.zst
+curl -LO https://github.com/tarilka0gg/underterm/releases/download/v1.7.0/underterm-1.7.0-1-x86_64.pkg.tar.zst
+sudo pacman -U underterm-1.7.0-1-x86_64.pkg.tar.zst
 ```
 
 or build it yourself:
@@ -204,7 +205,7 @@ mouse = back paste
 
 | Settings | |
 |---|---|
-| Text | `font`, `cell-width`, `cell-height`, `bold-is-bright`, `text-gamma`, `faint-blend`, `ligatures`, `braille-dot`, `blink-time` |
+| Text | `font`, `cell-width`, `cell-height`, `bold-is-bright`, `text-gamma`, `faint-blend`, `ligatures`, `box-drawing`, `braille-dot`, `blink-time` |
 | Colours | `background`, `foreground`, `cursor-color`, `cursor-text`, `selection-background`, `selection-foreground`, `palette` |
 | Cursor | `cursor-shape`, `cursor-thickness`, `cursor-blink`, `cursor-blink-time`, `cursor-blink-stop`, `cursor-trail`, `cursor-trail-fast`, `cursor-trail-slow`, `cursor-trail-distance` |
 | Window | `padding-x`, `padding-y`, `align-x`, `align-y`, `title-bar`, `background-opacity`, `background-blur`, `background-image`, `background-tint`, `background-change` |

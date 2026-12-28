@@ -41,6 +41,7 @@ build model-stream
 build model-history
 build model-draw
 build model-emoji
+build model-join "-g -fsanitize=address,undefined"
 build model-parse
 build pump-check -pthread
 build tty-check -pthread
@@ -56,6 +57,8 @@ pix="$(pkg-config --cflags --libs pixman-1)"
 sed -n '/^\/\* b over a by f of 256/,/^ \* The pixmap (pw x ph/p' wl-port/grwl.h | head -n -2 >"$out/scaler.h"
 build scaler-check "$pix"
 build over-row-check
+sed -n '/^#define BOXES/,/^#if defined(WAYLAND)/p' front.c | head -n -1 >"$out/box.h"
+build box-check "-g -fsanitize=address,undefined"
 sed -n '/^wblend(/,/^#endif/{p}' wl-port/shim.c | sed '1i static inline uint32_t' >"$out/mask-row.h"
 sed -n '/^grwl_lerp(/,/^ \* For `count` pixels/p' wl-port/grwl.h | sed '1i static inline uint32_t' | head -n -2 >>"$out/mask-row.h"
 build mask-row-check
@@ -79,6 +82,7 @@ run bidi "$out/bidi"
 run model-history "$out/model-history" 600
 run model-draw "$out/model-draw" 1000
 run model-emoji "$out/model-emoji"
+run model-join env ASAN_OPTIONS=detect_leaks=0 "$out/model-join"
 run model-parse "$out/model-parse"
 run tty-check "$out/tty-check"
 run settle "$out/settle"
@@ -90,6 +94,7 @@ done
 run settings "$out/settings"
 run scaler-check "$out/scaler-check"
 run over-row-check "$out/over-row-check"
+run box-check "$out/box-check"
 run model-graphics env ASAN_OPTIONS=hard_rss_limit_mb=2000 "$out/model-graphics"
 finish
 # (these two look at the clock)

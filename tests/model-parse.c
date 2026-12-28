@@ -129,7 +129,7 @@ static void modes(void) {
 	expect("modes not set", answers("\033[?1$p\033[?1003$p\033[?1049$p\033[?2004$p", "\033[?1;2$y\033[?1003;2$y\033[?1049;2$y\033[?2004;2$y"));
 	expect("modes set", answers("\033[?1003;1004;1006;2004;2026;1049h\033[?1003$p\033[?1006$p\033[?1049$p\033[?2026$p\033[?25$p\033[?7$p",
 		"\033[?1003;1$y\033[?1006;1$y\033[?1049;1$y\033[?2026;1$y\033[?25;1$y\033[?7;1$y"));
-	expect("modes not known", answers("\033[?2027$p\033[?31337$p\033[99$p", "\033[?2027;0$y\033[?31337;0$y\033[99;0$y"));
+	expect("modes not known", answers("\033[?31337$p\033[99$p", "\033[?31337;0$y\033[99;0$y"));
 	put("\033[?25l\033[?1h\033=\033[4h");
 	fresh("");
 	expect("ESC c turns every mode off", winmode == 0 && !IS_SET(MODE_ALTSCREEN) && !IS_SET(MODE_INSERT) && !term.sync);

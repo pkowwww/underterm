@@ -18,8 +18,8 @@ static int borderpx = 2;
  * doesn't perfectly match the size of the window. The values are percentages.
  * 50 means center, 0 means flush left/top, 100 means flush right/bottom.
  */
-static int anysize_halign = 50;
-static int anysize_valign = 50;
+static int anysize_halign = 0;
+static int anysize_valign = 0;
 
 /*
  * What program is execed by st depends of these precedence rules:
@@ -70,7 +70,7 @@ int allowwindowops = 0;
  * update that are longer are taken for its end.
  */
 static double minlatency = 2;
-static double maxlatency = 33;
+static double maxlatency = 8;
 
 /*
  * blinking timeout (set to 0 to disable blinking) for the terminal blinking

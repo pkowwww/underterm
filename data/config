@@ -26,6 +26,8 @@
 #faint-blend = false
 # "->", "==" and the like as the font joins them
 #ligatures = true
+# lines and blocks drawn so that they meet, not taken from the font
+#box-drawing = true
 # Persian, Arabic and Hebrew shaped and shown in reading order;
 # off for programs that put right-to-left text in order themselves
 #bidi = true
@@ -73,8 +75,8 @@
 #padding-y = 0
 # where the room goes that is too small for one more column or row:
 # 0 is right of the text or below it, 50 half on each side, 100 before it
-#align-x = 50
-#align-y = 50
+#align-x = 0
+#align-y = 0
 # a title bar with buttons where the desktop gives windows none, as GNOME does
 # (Wayland; other desktops have their own say)
 #title-bar = true
@@ -130,7 +132,7 @@
 # drawn, in ms: at most min-latency when it pauses (a shorter wait is learned
 # from the program), at most max-latency when it does not
 #min-latency = 2
-#max-latency = 33
+#max-latency = 8
 # pictures kept in memory, and their files, in MB
 #picture-memory = 300
 #picture-files = 300

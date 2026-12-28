@@ -1871,7 +1871,7 @@ xdrawbar(int y1, int y2, int moved)
 
 /* ---- ligatures: the text of a run shaped by HarfBuzz ---- */
 
-static struct { XftFont *xfont; hb_font_t *hb; } hbfonts[8];
+static struct { XftFont *xfont; hb_font_t *hb; } hbfonts[16];
 static int nhbfonts;
 
 static hb_font_t *
@@ -1890,14 +1890,419 @@ hbfont(XftFont *f)
 	return hbfonts[nhbfonts++].hb;
 }
 
+/*
+ * ---- lines, blocks and shades: drawn by us, not from a font ----
+ *
+ * What one cell of these has must go on in the next, to the pixel, or a frame
+ * has gaps and a bar a grid in it; the glyphs of a font are as large as its
+ * maker had them. Each is worked out once as the part of every pixel of a cell
+ * that it covers.
+ */
+#define BOXES 220
+
+static int
+boxindex(Rune r)
+{
+	if (!ownboxes)
+		return -1;
+	return BETWEEN(r, 0x2500, 0x259f) ? (int)(r - 0x2500) :
+	       BETWEEN(r, 0x1fb00, 0x1fb3b) ? (int)(r - 0x1fb00) + 160 : -1;
+}
+
+static struct {
+	uchar *a;       /* what is covered, 0 to 255 */
+	int w, h;
+	int t, heavy;   /* a thin line and a thick one */
+} box;
+
+static void
+boxfill(int x1, int y1, int x2, int y2, int v)
+{
+	int y;
+
+	x1 = MAX(x1, 0);
+	x2 = MIN(x2, box.w);
+	for (y = MAX(y1, 0); y < MIN(y2, box.h) && x1 < x2; y++)
+		memset(box.a + y * box.w + x1, v, x2 - x1);
+}
+
+/*
+ * The two arms of a line along one axis, each from the edge of the cell to its
+ * middle: 0 none, 1 thin, 2 thick, 3 double. across are the arms of the line
+ * that crosses it: they decide where these end.
+ */
+static void
+boxarms(int upright, const int arm[2], const int across[2])
+{
+	int t = box.t, len = upright ? box.h : box.w, wide = upright ? box.w : box.h;
+	int mid = (len - t) / 2, at = (wide - t) / 2;
+	/* how far from the middle a double line's two are, either way */
+	int off = t + (t == 1 && len > 6), offat = t + (t == 1 && wide > 6);
+	int side, line, end, from, th, other, thick = t;
+
+	if (across[0] == 2 || across[1] == 2)
+		thick = box.heavy;
+	for (side = 0; side < 2; side++) {
+		other = arm[!side];
+		for (line = 0; line < (arm[side] == 3 ? 2 : arm[side] > 0); line++) {
+			end = mid - (thick - t) / 2 + (side ? 0 : thick);
+			if (arm[side] == 3) {
+				th = t;
+				from = at + (line ? offat : -offat);
+				if (across[line] == 3)
+					end = side ? mid + off : mid - off + t;
+				else if (across[!line] == 3 && !other)
+					end = side ? mid - off : mid + off + t;
+			} else {
+				th = arm[side] == 2 ? box.heavy : t;
+				from = at - (th - t) / 2;
+				if (across[0] == 3 && across[1] == 3 && !other)
+					end = side ? mid + off : mid - off + t;
+				else if ((across[0] == 3 || across[1] == 3) && !other)
+					end = side ? mid - off : mid + off + t;
+			}
+			if (upright)
+				boxfill(from, side ? end : 0, from + th, side ? len : end, 255);
+			else
+				boxfill(side ? end : 0, from, side ? len : end, from + th, 255);
+		}
+	}
+}
+
+/* Round corners and diagonals: the part of each pixel near enough to them. */
+static void
+boxcurve(Rune r)
+{
+	double X = (box.w - box.t) / 2 + box.t / 2.0;
+	double Y = (box.h - box.t) / 2 + box.t / 2.0, half = box.t / 2.0;
+	double u, v, R, d, slope = hypot(box.w, box.h);
+	int sx = r == 0x256d || r == 0x2570 ? 1 : -1;
+	int sy = r == 0x256d || r == 0x256e ? 1 : -1;
+	int x, y, i, n, on;
+
+	/* (the last pixel is straight: the next cell goes on from it) */
+	R = MAX(MIN(sx > 0 ? box.w - X : X, sy > 0 ? box.h - Y : Y) - 1, half);
+	for (y = 0; y < box.h; y++) {
+		for (x = 0; x < box.w; x++) {
+			for (i = n = 0; i < 64; i++) {
+				u = x + (i % 8 + 0.5) / 8;
+				v = y + (i / 8 + 0.5) / 8;
+				if (r <= 0x2570) {
+					u = (u - X) * sx;
+					v = (v - Y) * sy;
+					on = v > R ? fabs(u) <= half :
+					     u > R ? fabs(v) <= half :
+					     fabs(hypot(u - R, v - R) - R) <= half;
+				} else {
+					d = fabs(u * box.h - v * box.w) / slope;
+					on = r != 0x2571 && d <= half;
+					d = fabs((box.w - u) * box.h - v * box.w) / slope;
+					on |= r != 0x2572 && d <= half;
+				}
+				n += on;
+			}
+			box.a[y * box.w + x] = (n * 255 + 32) / 64;
+		}
+	}
+}
+
+/* U+2500 and on: two bits an arm, up, right, down and left */
+static const uchar boxarmsof[128] = {
+	0x44, 0x88, 0x11, 0x22, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x14, 0x18, 0x24, 0x28,
+	0x50, 0x90, 0x60, 0xa0, 0x05, 0x09, 0x06, 0x0a, 0x41, 0x81, 0x42, 0x82, 0x15, 0x19, 0x16, 0x25,
+	0x26, 0x1a, 0x29, 0x2a, 0x51, 0x91, 0x52, 0x61, 0x62, 0x92, 0xa1, 0xa2, 0x54, 0x94, 0x58, 0x98,
+	0x64, 0xa4, 0x68, 0xa8, 0x45, 0x85, 0x49, 0x89, 0x46, 0x86, 0x4a, 0x8a, 0x55, 0x95, 0x59, 0x99,
+	0x56, 0x65, 0x66, 0x96, 0x5a, 0xa5, 0x69, 0x9a, 0xa9, 0xa6, 0x6a, 0xaa, 0x00, 0x00, 0x00, 0x00,
+	0xcc, 0x33, 0x1c, 0x34, 0x3c, 0xd0, 0x70, 0xf0, 0x0d, 0x07, 0x0f, 0xc1, 0x43, 0xc3, 0x1d, 0x37,
+	0x3f, 0xd1, 0x73, 0xf3, 0xdc, 0x74, 0xfc, 0xcd, 0x47, 0xcf, 0xdd, 0x77, 0xff, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x40, 0x01, 0x04, 0x10, 0x80, 0x02, 0x08, 0x20, 0x48, 0x21, 0x84, 0x12,
+};
+/* What character r covers of a cell of w by h, into a. */
+static void
+boxdraw(Rune r, uchar *a, int w, int h)
+{
+	/* the quarters U+2596 and on have: upper left, right, lower left, right */
+	static const uchar quarter[10] = { 4, 8, 1, 13, 9, 7, 11, 2, 6, 14 };
+#define EIGHTH(size, n) (((size) * (n) + 4) / 8)
+	int i, n, th, a0, len, v = r < 0x2580 ? boxarmsof[r - 0x2500] : 0;
+
+	box.a = a;
+	box.w = w;
+	box.h = h;
+	/* (a double line has to fit in a narrow cell, with room at its sides) */
+	box.t = MAX(1, MIN((int)roundf(dc.font.height / 13.5), (w - 2) / 3));
+	box.heavy = MAX(box.t + 1, roundf(dc.font.height / 6.5));
+	memset(a, 0, (size_t)w * h);
+	if (v) {
+		int up[2] = { v & 3, v >> 4 & 3 }, along[2] = { v >> 6, v >> 2 & 3 };
+
+		boxarms(1, up, along);
+		boxarms(0, along, up);
+	} else if (BETWEEN(r, 0x256d, 0x2573)) {
+		boxcurve(r);
+	} else if (r < 0x2580) {
+		/* dashes: as many in a cell, half a gap at each end */
+		n = r >= 0x254c ? 2 : r >= 0x2508 ? 4 : 3;
+		th = r & 1 ? box.heavy : box.t;
+		len = r & 2 ? h : w;
+		a0 = ((r & 2 ? w : h) - box.t) / 2 - (th - box.t) / 2;
+		for (i = 0; i < n; i++) {
+			int p = len * i / n, q = len * (i + 1) / n;
+			int gap = MAX(1, (q - p) / 4);
+
+			if (r & 2)
+				boxfill(a0, p + gap / 2, a0 + th, q - (gap - gap / 2), 255);
+			else
+				boxfill(p + gap / 2, a0, q - (gap - gap / 2), a0 + th, 255);
+		}
+	} else if (r == 0x2580) {
+		boxfill(0, 0, w, EIGHTH(h, 4), 255);
+	} else if (r <= 0x2588) {
+		boxfill(0, MIN(EIGHTH(h, 0x2588 - r), h - 1), w, h, 255);
+	} else if (r <= 0x258f) {
+		boxfill(0, 0, MAX(EIGHTH(w, 0x2590 - r), 1), h, 255);
+	} else if (r == 0x2590) {
+		boxfill(EIGHTH(w, 4), 0, w, h, 255);
+	} else if (r <= 0x2593) {
+		boxfill(0, 0, w, h, (r - 0x2590) * 64);
+	} else if (r == 0x2594) {
+		boxfill(0, 0, w, MAX(EIGHTH(h, 1), 1), 255);
+	} else if (r == 0x2595) {
+		boxfill(MIN(EIGHTH(w, 7), w - 1), 0, w, h, 255);
+	} else if (r <= 0x259f) {
+		for (i = 0; i < 4; i++) {
+			if (quarter[r - 0x2596] >> i & 1)
+				boxfill(i & 1 ? EIGHTH(w, 4) : 0, i & 2 ? EIGHTH(h, 4) : 0,
+				        i & 1 ? w : EIGHTH(w, 4), i & 2 ? h : EIGHTH(h, 4), 255);
+		}
+	} else {
+		/* sixths; those that are a half or all of the cell are not here */
+		v = r - 0x1fb00 + 1;
+		v += v >= 0x15;
+		v += v >= 0x2a;
+		for (i = 0; i < 6; i++) {
+			if (v >> i & 1)
+				boxfill(i & 1 ? EIGHTH(w, 4) : 0, (h * (i / 2) + 1) / 3,
+				        i & 1 ? w : EIGHTH(w, 4), (h * (i / 2 + 1) + 1) / 3, 255);
+		}
+	}
+}
+
+#if defined(WAYLAND) || defined(__ANDROID__)
+/* They are the glyphs of a font of their own. */
+static WGlyph *boxglyphs[BOXES];
+static XftFont boxfont = { .glyphs = boxglyphs, .nglyphs = BOXES, .scale = 1 };
+
+static void
+boxunload(void)
+{
+	int i;
+
+	for (i = 0; i < BOXES; i++) {
+		if (boxglyphs[i] && boxglyphs[i]->img)
+			pixman_image_unref(boxglyphs[i]->img);
+		free(boxglyphs[i]);
+		boxglyphs[i] = NULL;
+	}
+}
+
+static void
+boxspec(XftGlyphFontSpec *spec, Rune r, int i)
+{
+	int y, w = win.cw, h = win.ch, stride;
+	uchar *a, *to;
+	WGlyph *g;
+
+	spec->font = &boxfont;
+	spec->glyph = i;
+	if (boxglyphs[i])
+		return;
+	g = boxglyphs[i] = xmalloc(sizeof(*g));
+	memset(g, 0, sizeof(*g));
+	if (!(g->img = pixman_image_create_bits(PIXMAN_a8, w, h, NULL, 0)))
+		return;
+	a = xmalloc((size_t)w * h);
+	boxdraw(r, a, w, h);
+	to = (uchar *)pixman_image_get_data(g->img);
+	stride = pixman_image_get_stride(g->img);
+	for (y = 0; y < h; y++)
+		memcpy(to + y * stride, a + y * w, w);
+	free(a);
+	g->w = w;
+	g->h = h;
+	g->adv = w;
+}
+#else
+/* On X they are rectangles, as few as will do. */
+#define BOXGLYPH (1u << 27)
+static struct { uchar *a; Rune r; } boxglyphs[BOXES];
+
+static void
+boxunload(void)
+{
+	int i;
+
+	for (i = 0; i < BOXES; i++) {
+		free(boxglyphs[i].a);
+		boxglyphs[i].a = NULL;
+	}
+}
+
+static void
+boxspec(XftGlyphFontSpec *spec, Rune r, int i)
+{
+	spec->font = NULL;
+	spec->glyph = BOXGLYPH | i;
+	if (boxglyphs[i].a)
+		return;
+	boxglyphs[i].a = xmalloc((size_t)win.cw * win.ch);
+	boxdraw(r, boxglyphs[i].a, win.cw, win.ch);
+}
+
+static void
+xdrawbox(Color *fg, int i, int x0, int y0)
+{
+	const uchar *a = boxglyphs[i].a, *l;
+	int x, x1, y, y1, w = win.cw, h = win.ch;
+	Color c = *fg;
+
+	for (y = 0; y < h; y = y1) {
+		l = a + y * w;
+		for (y1 = y + 1; y1 < h && !memcmp(l, a + y1 * w, w); y1++)
+			;
+		for (x = 0; x < w; x = x1) {
+			for (x1 = x + 1; x1 < w && l[x1] == l[x]; x1++)
+				;
+			if (!l[x])
+				continue;
+			c.color.red = fg->color.red * l[x] / 255;
+			c.color.green = fg->color.green * l[x] / 255;
+			c.color.blue = fg->color.blue * l[x] / 255;
+			c.color.alpha = fg->color.alpha * l[x] / 255;
+			XftDrawRect(xw.draw, &c, x0 + x, y0 + y, x1 - x, y1 - y);
+		}
+	}
+}
+#endif
+
+/*
+ * Glyphs that are drawn together in one cell: those of characters that share
+ * it (term.h), as the font puts them. Each such set is kept once; a cell's
+ * spec has no font then, and in place of a glyph SETGLYPH and its number.
+ */
+#define SETGLYPH (1u << 28)
+#define SETMOST  8
+
+typedef struct {
+	int n, next;
+	struct { XftFont *font; FT_UInt glyph; int dx, dy; } g[SETMOST];
+} CellGlyphs;
+
+static struct {
+	CellGlyphs *set;
+	int n, cap;
+	/* the set of a cell's characters in a look: what is known */
+	struct { Rune u; uint look; FT_UInt glyph; int next; } *of;
+	int nof, ofcap;
+	/* where to look for either, the number + 1 (0: nowhere) */
+	int setat[256], ofat[256];
+} sets;
+
+static FT_UInt
+keepset(const CellGlyphs *s)
+{
+	uint h = s->n;
+	int i, k;
+
+	for (k = 0; k < s->n; k++)
+		h = (h ^ s->g[k].glyph ^ (uint)s->g[k].dx << 16 ^
+		     (uint)s->g[k].dy << 24) * 0x9e3779b1u;
+	h >>= 24;
+	for (i = sets.setat[h] - 1; i >= 0; i = sets.set[i].next - 1) {
+		if (sets.set[i].n != s->n)
+			continue;
+		for (k = 0; k < s->n && sets.set[i].g[k].font == s->g[k].font &&
+		     sets.set[i].g[k].glyph == s->g[k].glyph &&
+		     sets.set[i].g[k].dx == s->g[k].dx &&
+		     sets.set[i].g[k].dy == s->g[k].dy; k++)
+			;
+		if (k == s->n)
+			return SETGLYPH | i;
+	}
+	if (sets.n == sets.cap) {
+		sets.cap += 32;
+		sets.set = xrealloc(sets.set, sets.cap * sizeof(*sets.set));
+	}
+	sets.set[sets.n] = *s;
+	sets.set[sets.n].next = sets.setat[h];
+	sets.setat[h] = sets.n + 1;
+	return SETGLYPH | sets.n++;
+}
+
 void
 hbunloadfonts(void)
 {
+	boxunload();
+	if (sets.n) {
+		sets.n = sets.nof = 0;
+		memset(sets.setat, 0, sizeof(sets.setat));
+		memset(sets.ofat, 0, sizeof(sets.ofat));
+	}
 	while (nhbfonts > 0) {
 		nhbfonts--;
 		hb_font_destroy(hbfonts[nhbfonts].hb);
 		XftUnlockFace(hbfonts[nhbfonts].xfont);
 	}
+}
+
+/* How much of a font's own size its glyphs are drawn at. */
+static double
+fontscale(const XftFont *f)
+{
+#if defined(WAYLAND) || defined(__ANDROID__)
+	return f->scale;
+#else
+	return 1;
+#endif
+}
+
+/* The characters of one cell shaped with a font into a set; 0: it lacks one. */
+static int
+shapecell(XftFont *f, const Rune *r, int n, CellGlyphs *s)
+{
+	static hb_buffer_t *buf;
+	hb_glyph_info_t *info;
+	hb_glyph_position_t *pos;
+	hb_font_t *font = hbfont(f);
+	unsigned int i, ng;
+	double scale = fontscale(f);
+	long x = 0;
+
+	if (!font)
+		return 0;
+	if (!buf)
+		buf = hb_buffer_create();
+	hb_buffer_clear_contents(buf);
+	hb_buffer_add_utf32(buf, r, n, 0, n);
+	hb_buffer_set_direction(buf, HB_DIRECTION_LTR);
+	hb_buffer_guess_segment_properties(buf);
+	hb_shape(font, buf, NULL, 0);
+	info = hb_buffer_get_glyph_infos(buf, &ng);
+	pos = hb_buffer_get_glyph_positions(buf, &ng);
+	s->n = 0;
+	for (i = 0; i < ng; i++) {
+		if (!info[i].codepoint)
+			return 0;
+		if (s->n < SETMOST) {
+			s->g[s->n].font = f;
+			s->g[s->n].glyph = info[i].codepoint;
+			s->g[s->n].dx = lround((x + pos[i].x_offset) * scale / 64);
+			s->g[s->n].dy = -lround(pos[i].y_offset * scale / 64);
+			s->n++;
+		}
+		x += pos[i].x_advance;
+	}
+	return s->n;
 }
 
 static int
@@ -1908,18 +2313,20 @@ ligchar(Rune r)
 
 /* The glyphs of cells [0, n) of one font and look, as the font joins them. */
 static void
-hbshaperun(XftGlyphFontSpec *specs, const Rune *runes, int n,
-           hb_direction_t dir)
+hbshaperun(XftGlyphFontSpec *specs, const Rune *runes, const Glyph **cells,
+           int n, hb_direction_t dir)
 {
 	static hb_buffer_t *buf;
 	static const hb_feature_t nokern = { HB_TAG('k','e','r','n'), 0, 0, (unsigned)-1 };
 	static FT_UInt *got;
 	static int gotcap;
 	hb_glyph_info_t *info;
+	hb_glyph_position_t *pos;
 	hb_font_t *font;
-	unsigned int i, ng;
+	unsigned int i, k, ng;
 	FT_UInt space;
-	int join = 0;
+	Rune all[JOINMOST];
+	int join = 0, marks = 0, m, len;
 
 	for (i = 0; i + 1 < (unsigned)n && !join; i++)
 		join = ligchar(runes[i]) && ligchar(runes[i + 1]);
@@ -1929,7 +2336,14 @@ hbshaperun(XftGlyphFontSpec *specs, const Rune *runes, int n,
 	if (!buf)
 		buf = hb_buffer_create();
 	hb_buffer_clear_contents(buf);
-	hb_buffer_add_utf32(buf, runes, n, 0, n);
+	hb_buffer_set_content_type(buf, HB_BUFFER_CONTENT_TYPE_UNICODE);
+	for (i = 0; i < (unsigned)n; i++) {
+		len = dir == HB_DIRECTION_RTL ? tjoined(cells[i]->u, all) : 1;
+		marks |= len > 1;
+		hb_buffer_add(buf, runes[i], i);
+		for (m = 1; m < len; m++)
+			hb_buffer_add(buf, all[m], i);
+	}
 	hb_buffer_set_direction(buf, dir);
 	hb_buffer_guess_segment_properties(buf);
 	hb_shape(font, buf, &nokern, 1);
@@ -1942,13 +2356,42 @@ hbshaperun(XftGlyphFontSpec *specs, const Rune *runes, int n,
 	for (i = 0; i < ng; i++) {
 		if (!info[i].codepoint || info[i].cluster >= (unsigned)n)
 			return;	/* the font lacks something: as it was */
-		if (!got[info[i].cluster])
+		/* (in text written to the left the marks come first) */
+		if (!got[info[i].cluster] || marks)
 			got[info[i].cluster] = info[i].codepoint;
 	}
 	/* cells joined into the glyph of one before them show nothing */
 	space = charindex(specs[0].font, ' ');
 	for (i = 0; i < (unsigned)n; i++)
 		specs[i].glyph = got[i] ? got[i] : space;
+	if (!marks)
+		return;
+	/* a letter and its marks, which are where the font has them from it */
+	pos = hb_buffer_get_glyph_positions(buf, &ng);
+	for (i = 0; i < ng; i = k) {
+		CellGlyphs s = { 0 };
+		double scale = fontscale(specs[0].font);
+		long x = 0, base = 0;
+
+		for (k = i; k < ng && info[k].cluster == info[i].cluster; k++) {
+			if (info[k].codepoint == got[info[i].cluster])
+				base = x + pos[k].x_offset;
+			x += pos[k].x_advance;
+		}
+		if (k - i < 2 || k - i > SETMOST)
+			continue;
+		for (x = 0; s.n < (int)(k - i); s.n++) {
+			hb_glyph_position_t *p = &pos[i + s.n];
+
+			s.g[s.n].font = specs[0].font;
+			s.g[s.n].glyph = info[i + s.n].codepoint;
+			s.g[s.n].dx = lround((x + p->x_offset - base) * scale / 64);
+			s.g[s.n].dy = -lround(p->y_offset * scale / 64);
+			x += p->x_advance;
+		}
+		specs[info[i].cluster].font = NULL;
+		specs[info[i].cluster].glyph = keepset(&s);
+	}
 }
 
 /* Runs of one font and look in the specs of a row segment, shaped. */
@@ -1967,7 +2410,8 @@ hbligatures(XftGlyphFontSpec *specs, const Rune *runes, const Glyph **cells,
 		    (specs[i].font == dc.font.match || specs[i].font == dc.bfont.match ||
 		     specs[i].font == dc.ifont.match || specs[i].font == dc.ibfont.match) &&
 		    !(cells[i]->mode & (ATTR_WIDE | ATTR_IMAGE)))
-			hbshaperun(specs + i, runes + i, j - i, HB_DIRECTION_LTR);
+			hbshaperun(specs + i, runes + i, cells + i, j - i,
+			           HB_DIRECTION_LTR);
 	}
 }
 
@@ -2008,7 +2452,7 @@ hbbidi(XftGlyphFontSpec *specs, const Rune *runes, const Glyph **cells,
 			;
 		if (level[i] % 2 && specs[i].font &&
 		    !(cells[i]->mode & (ATTR_WIDE | ATTR_IMAGE)))
-			hbshaperun(specs + i, runes + i, j - i,
+			hbshaperun(specs + i, runes + i, cells + i, j - i,
 			           HB_DIRECTION_RTL);
 	}
 	/* each glyph in the column it is shown in */
@@ -2027,7 +2471,7 @@ xhasrtl(Line line, int x1, int x2)
 	if (!bidi)
 		return 0;
 	for (x = x1; x < x2; x++)
-		if (!(line[x].mode & ATTR_IMAGE) && isrtl(line[x].u))
+		if (!(line[x].mode & ATTR_IMAGE) && isrtl(tfirst(line[x].u)))
 			return 1;
 	return 0;
 }
@@ -2047,7 +2491,7 @@ xmapcol(int x, int y, int shown)
 
 	if (!bidi || cols < 1 || x < 0 || x >= cols)
 		return x;
-	for (i = 0; i < cols && !isrtl(getglyphat(i, y).u); i++)
+	for (i = 0; i < cols && !isrtl(tfirst(getglyphat(i, y).u)); i++)
 		;
 	if (i == cols)
 		return x;
@@ -2061,7 +2505,7 @@ xmapcol(int x, int y, int shown)
 	}
 	for (i = 0; i < cols; i++) {
 		g = getglyphat(i, y);
-		runes[i] = g.mode & (ATTR_WDUMMY | ATTR_IMAGE) ? ' ' : g.u;
+		runes[i] = g.mode & (ATTR_WDUMMY | ATTR_IMAGE) ? ' ' : tfirst(g.u);
 		width[i] = g.mode & ATTR_WDUMMY ? 0 :
 		           g.mode & ATTR_WIDE ? 2 : 1;
 	}
@@ -2158,6 +2602,103 @@ goeson(const Glyph *a, const Glyph *b)
 	       !(a->mode & seen) && !(b->mode & seen)));
 }
 
+/* The font for a character that the terminal's own lacks, and its glyph (0:
+ * there is none anywhere). */
+static XftFont *
+xfontwith(Font *font, Rune rune, int want, FT_UInt *glyph)
+{
+	int f;
+
+	/* Fallback on font cache, search the font cache for match. */
+	for (f = 0; f < frclen; f++) {
+		*glyph = XftCharIndex(xw.dpy, frc[f].font, rune);
+		/* Everything correct. */
+		if (*glyph && frc[f].flags == want)
+			return frc[f].font;
+		/* We got a default font for a not found glyph. */
+		if (!*glyph && frc[f].flags == want && frc[f].unicodep == rune)
+			return frc[f].font;
+	}
+
+	/* Nothing was found. Use fontconfig to find matching font. */
+	if (frclen >= frccap) {
+		frccap += 16;
+		frc = xrealloc(frc, frccap * sizeof(Fontcache));
+	}
+	frc[frclen].font = xfallbackfont(font, rune, want);
+	frc[frclen].flags = want;
+	frc[frclen].unicodep = rune;
+	*glyph = XftCharIndex(xw.dpy, frc[frclen].font, rune);
+	return frc[frclen++].font;
+}
+
+/*
+ * The glyphs of characters that share a cell: from the terminal's own font
+ * if it has them all, else from one that does, else the first of them and
+ * what goes with it. Worked out once for each.
+ */
+static FT_UInt
+xjoinedset(Font *font, Rune u, int wide, int frcflags)
+{
+	Rune all[JOINMOST];
+	CellGlyphs s = { 0 };
+	XftFont *f;
+	FT_UInt idx;
+	uint look = frcflags | wide << 8, h = (u ^ look << 5) & 255;
+	int i, k, n, ok = 0, emoji;
+
+	for (i = sets.ofat[h] - 1; i >= 0; i = sets.of[i].next - 1) {
+		if (sets.of[i].u == u && sets.of[i].look == look)
+			return sets.of[i].glyph;
+	}
+	n = tjoined(u, all);
+	/* a digit with a key around it (U+20E3) is one, too */
+	emoji = wide && (isemojibase(all[0]) || all[n-1] == 0x20e3);
+	if (emoji) {
+		f = xfontwith(font, all[0] < 128 ? 0x20e3 : all[0],
+				frcflags | FRC_COLOR, &idx);
+		ok = idx && shapecell(f, all, n, &s);
+		/* the font has no such one: what it begins with */
+		if (ok && s.n > 1)
+			s.n = 1;
+	}
+	if (!ok) {
+		for (i = k = 0; i < n; i++) {
+			if (!BETWEEN(all[i], 0xfe00, 0xfe0f) && all[i] != 0x20e3)
+				all[k++] = all[i];
+		}
+		n = k ? k : 1;
+		ok = shapecell(font->match, all, n, &s);
+	}
+	for (i = n - 1; !ok && i >= 0; i--) {
+		if (charindex(font->match, all[i]))
+			continue;
+		f = xfontwith(font, all[i], frcflags, &idx);
+		ok = idx && shapecell(f, all, n, &s);
+	}
+	/* one after another given up */
+	for (i = n - 1; !ok && i > 0; i--)
+		ok = shapecell(font->match, all, i, &s);
+	if (!ok) {
+		s.n = 1;
+		s.g[0].dx = s.g[0].dy = 0;
+		s.g[0].font = font->match;
+		if (!(s.g[0].glyph = charindex(font->match, all[0])))
+			s.g[0].font = xfontwith(font, all[0], frcflags, &s.g[0].glyph);
+	}
+	if (sets.nof == sets.ofcap) {
+		sets.ofcap += 32;
+		sets.of = xrealloc(sets.of, sets.ofcap * sizeof(*sets.of));
+	}
+	idx = keepset(&s);
+	sets.of[sets.nof].u = u;
+	sets.of[sets.nof].look = look;
+	sets.of[sets.nof].glyph = idx;
+	sets.of[sets.nof].next = sets.ofat[h];
+	sets.ofat[h] = ++sets.nof;
+	return idx;
+}
+
 int
 xmakeglyphfontspecs(XftGlyphFontSpec *specs, const Glyph *glyphs, int len, int x, int y)
 {
@@ -2168,7 +2709,8 @@ xmakeglyphfontspecs(XftGlyphFontSpec *specs, const Glyph *glyphs, int len, int x
 	float runewidth = win.cw;
 	Rune rune;
 	FT_UInt glyphidx;
-	int i, f, numspecs = 0;
+	XftFont *specfont;
+	int i, b, numspecs = 0;
 	static Rune *runes;
 	static const Glyph **cells;
 	static int cap;
@@ -2198,6 +2740,18 @@ xmakeglyphfontspecs(XftGlyphFontSpec *specs, const Glyph *glyphs, int len, int x
 		 * separately). */
 		if (mode & ATTR_IMAGE)
 			rune = ' ';
+
+		/* so are lines and blocks */
+		if ((b = boxindex(rune)) >= 0) {
+			boxspec(&specs[numspecs], rune, b);
+			specs[numspecs].x = (short)xp;
+			specs[numspecs].y = (short)winy;
+			xp += win.cw * ((mode & ATTR_WIDE) ? 2.0f : 1.0f);
+			runes[numspecs] = rune;
+			cells[numspecs] = &glyphs[i];
+			numspecs++;
+			continue;
+		}
 
 		/* Braille is drawn by us (xdrawbraille): no font, the rune
 		 * for a glyph, the top of the cell for a baseline */
@@ -2232,6 +2786,26 @@ xmakeglyphfontspecs(XftGlyphFontSpec *specs, const Glyph *glyphs, int len, int x
 			yp = winy + font->ascent;
 		}
 
+		/* several characters: glyphs of their own; in text that goes
+		 * right to left the first, and the rest when it is shaped */
+		if (ISJOINED(rune)) {
+			Rune first = tfirst(rune);
+
+			if (!bidi || !isrtl(first)) {
+				specs[numspecs].font = NULL;
+				specs[numspecs].glyph = xjoinedset(font, rune,
+						(mode & ATTR_WIDE) != 0, frcflags);
+				specs[numspecs].x = (short)xp;
+				specs[numspecs].y = (short)yp;
+				xp += runewidth;
+				runes[numspecs] = first;
+				cells[numspecs] = &glyphs[i];
+				numspecs++;
+				continue;
+			}
+			rune = first;
+		}
+
 		/*
 		 * A two-cell emoji is drawn from a colour font, even when
 		 * the text font has a black-and-white glyph for it (🌑 in
@@ -2262,37 +2836,16 @@ xmakeglyphfontspecs(XftGlyphFontSpec *specs, const Glyph *glyphs, int len, int x
 		 */
 		want = frcflags | (emoji ? FRC_COLOR : 0);
 
-		/* Fallback on font cache, search the font cache for match. */
-		for (f = 0; f < frclen; f++) {
-			glyphidx = XftCharIndex(xw.dpy, frc[f].font, rune);
-			/* Everything correct. */
-			if (glyphidx && frc[f].flags == want)
-				break;
-			/* We got a default font for a not found glyph. */
-			if (!glyphidx && frc[f].flags == want
-					&& frc[f].unicodep == rune) {
-				break;
-			}
+		specfont = xfontwith(font, rune, want, &glyphidx);
+		if (emoji && !glyphidx) {
+			/* (☰ is as wide as one, and is none) */
+			if ((glyphidx = charindex(font->match, rune)))
+				specfont = font->match;
+			else
+				specfont = xfontwith(font, rune, frcflags, &glyphidx);
 		}
 
-		/* Nothing was found. Use fontconfig to find matching font. */
-		if (f >= frclen) {
-			/* Allocate memory for the new cache entry. */
-			if (frclen >= frccap) {
-				frccap += 16;
-				frc = xrealloc(frc, frccap * sizeof(Fontcache));
-			}
-			frc[frclen].font = xfallbackfont(font, rune, want);
-			frc[frclen].flags = want;
-			frc[frclen].unicodep = rune;
-
-			glyphidx = XftCharIndex(xw.dpy, frc[frclen].font, rune);
-
-			f = frclen;
-			frclen++;
-		}
-
-		specs[numspecs].font = frc[f].font;
+		specs[numspecs].font = specfont;
 		specs[numspecs].glyph = glyphidx;
 		specs[numspecs].x = (short)xp;
 		specs[numspecs].y = (short)yp;
@@ -2341,6 +2894,22 @@ xdrawbraille(Color *fg, Rune rune, int x, int y)
 	}
 }
 
+/* The glyphs of characters that share a cell, one over the other. */
+static void
+xdrawset(Color *fg, const CellGlyphs *s, int x, int y)
+{
+	XftGlyphFontSpec spec;
+	int i;
+
+	for (i = 0; i < s->n; i++) {
+		spec.font = s->g[i].font;
+		spec.glyph = s->g[i].glyph;
+		spec.x = x + s->g[i].dx;
+		spec.y = y + s->g[i].dy;
+		XftDrawGlyphFontSpec(xw.draw, fg, &spec, 1);
+	}
+}
+
 /* The glyphs of a run: those of fonts by Xft, the others by us. */
 static void
 xdrawspecs(Color *fg, const XftGlyphFontSpec *specs, int len)
@@ -2352,7 +2921,16 @@ xdrawspecs(Color *fg, const XftGlyphFontSpec *specs, int len)
 			continue;
 		if (i > start)
 			XftDrawGlyphFontSpec(xw.draw, fg, specs + start, i - start);
-		xdrawbraille(fg, specs[i].glyph, specs[i].x, specs[i].y);
+#if !defined(WAYLAND) && !defined(__ANDROID__)
+		if (specs[i].glyph & BOXGLYPH)
+			xdrawbox(fg, specs[i].glyph & ~BOXGLYPH, specs[i].x, specs[i].y);
+		else
+#endif
+		if (specs[i].glyph & SETGLYPH)
+			xdrawset(fg, &sets.set[specs[i].glyph & ~SETGLYPH],
+					specs[i].x, specs[i].y);
+		else
+			xdrawbraille(fg, specs[i].glyph, specs[i].x, specs[i].y);
 		start = i + 1;
 	}
 	if (len > start)

@@ -1,7 +1,7 @@
 # Maintainer: tarilka0gg <216761460+tarilka0gg@users.noreply.github.com>
 # makepkg -si in this folder builds and installs underterm.
 pkgname=underterm
-pkgver=1.6.3
+pkgver=1.7.0
 pkgrel=1
 pkgdesc='A fast, light terminal for Wayland and X11, drawn on the CPU'
 arch=(x86_64 aarch64)

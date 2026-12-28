@@ -174,6 +174,8 @@ static int boldbright = 1;
 static int faintblend = 0;
 /* the side of a Braille dot, as a part of the room it has */
 static float brailledot = 0.45f;
+/* lines and blocks drawn by us, so that they meet, not from the font */
+static int ownboxes = 1;
 /* "->", "==" and the like as the font joins them (HarfBuzz) */
 static int ligatures = 1;
 /* right-to-left text shaped and shown in reading order (bidi.h) */

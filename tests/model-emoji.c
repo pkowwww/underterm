@@ -64,7 +64,7 @@ int main(void) {
 	if (!setlocale(LC_CTYPE, "C.UTF-8") || wcwidth(0x65e5) != 2) { fprintf(stderr, "no UTF-8 locale\n"); return 1; }
 	tnew(10, 3);
 	put("a\xe2\x9d\xa4\xef\xb8\x8f" "b");            /* a ❤️ b */
-	expect("❤️ is wide", term.line[0][1].u == 0x2764 && (term.line[0][1].mode & ATTR_WIDE));
+	expect("❤️ is wide", tfirst(term.line[0][1].u) == 0x2764 && (term.line[0][1].mode & ATTR_WIDE));
 	expect("its second cell", term.line[0][2].mode == ATTR_WDUMMY);
 	expect("b after it", term.line[0][3].u == 'b' && term.c.x == 4);
 	put("\r\n\xe2\x9d\xa4" "b");                       /* ❤ b: no U+FE0F */

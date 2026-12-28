@@ -87,6 +87,18 @@ typedef struct {
 
 typedef Glyph *Line;
 
+/*
+ * Several characters that share a cell (a letter and its accents, an emoji
+ * put together from others, the two letters of a flag) are one number from
+ * here on in it, which tjoined gives back as what it stands for.
+ */
+#define JOINED     0x200000
+#define JOINEDMAX  0x10000    /* how many there can be */
+#define JOINMOST   16         /* characters in one */
+#define ISJOINED(u) ((u) >= JOINED && (u) < JOINED + JOINEDMAX)
+int tjoined(Rune u, Rune *out);   /* room for JOINMOST; how many */
+Rune tfirst(Rune u);              /* the first of them */
+
 typedef union {
 	int i;
 	uint ui;

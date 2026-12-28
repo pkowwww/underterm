@@ -397,6 +397,7 @@ static int rowlenfrom(Line, int, int);
 
 static void selnormalize(void);
 static int tselected(int, int);
+static int runewidth(Rune);
 static void selscroll(int, int);
 static Line selline(int);
 static void selgone(void);
@@ -577,6 +578,125 @@ utf8encode(Rune u, char *c)
 
 	return len;
 }
+
+/*
+ * The characters that share a cell (term.h): each such number is another
+ * one, or a character, and one more character after it. What was seen once
+ * keeps its number: the scrollback has it, too.
+ */
+typedef struct {
+	Rune before, last;
+} Join;
+
+static struct {
+	Join *j;
+	uint32_t n, cap;
+	uint16_t *at;      /* by hash: the number + 1; 0 none */
+	uint32_t slots;    /* a power of two, at least twice n */
+} joins;
+
+static uint32_t
+joinslot(Rune before, Rune last)
+{
+	uint32_t i = (before * 0x9e3779b1u ^ last * 0x85ebca6bu);
+
+	for (i ^= i >> 15; ; i++) {
+		i &= joins.slots - 1;
+		if (!joins.at[i] || (joins.j[joins.at[i]-1].before == before &&
+		    joins.j[joins.at[i]-1].last == last))
+			return i;
+	}
+}
+
+/* Room for n of them. */
+static void
+joinroom(uint32_t n)
+{
+	uint32_t i;
+
+	if (n <= joins.cap)
+		return;
+	joins.cap = MAX(n, joins.cap ? 2 * joins.cap : 32);
+	joins.j = xrealloc(joins.j, joins.cap * sizeof(*joins.j));
+	for (joins.slots = 64; joins.slots < 2 * joins.cap; joins.slots *= 2)
+		;
+	free(joins.at);
+	joins.at = xcalloc(joins.slots, sizeof(*joins.at));
+	for (i = 0; i < joins.n; i++)
+		joins.at[joinslot(joins.j[i].before, joins.j[i].last)] = i + 1;
+}
+
+/* What u is with one more character; u itself if it can take no more. */
+static Rune
+tjoin(Rune u, Rune last)
+{
+	Rune all[JOINMOST];
+	uint32_t i;
+
+	if (tjoined(u, all) == JOINMOST)
+		return u;
+	joinroom(joins.n + 1);
+	i = joinslot(u, last);
+	if (!joins.at[i]) {
+		if (joins.n >= JOINEDMAX - 1)
+			return u;
+		joins.j[joins.n++] = (Join){ u, last };
+		joins.at[i] = joins.n;
+	}
+	return JOINED + joins.at[i] - 1;
+}
+
+int
+tjoined(Rune u, Rune *out)
+{
+	Rune back[JOINMOST];
+	int i, n = 0;
+
+	for (; ISJOINED(u) && u - JOINED < joins.n && n < JOINMOST - 1;
+	     u = joins.j[u - JOINED].before)
+		back[n++] = joins.j[u - JOINED].last;
+	back[n++] = u;
+	for (i = 0; i < n; i++)
+		out[i] = back[n-1-i];
+	return n;
+}
+
+Rune
+tfirst(Rune u)
+{
+	while (ISJOINED(u) && u - JOINED < joins.n)
+		u = joins.j[u - JOINED].before;
+	return u;
+}
+
+/* A cell's characters as UTF-8, up to CELLUTF bytes of it. */
+#define CELLUTF (joins.n ? JOINMOST * UTF_SIZ : UTF_SIZ)
+static size_t
+cellencode(Rune u, char *s)
+{
+	Rune all[JOINMOST];
+	size_t len = 0;
+	int i, n;
+
+	if (!ISJOINED(u))
+		return utf8encode(u, s);
+	n = tjoined(u, all);
+	for (i = 0; i < n; i++)
+		len += utf8encode(all[i], s + len);
+	return len;
+}
+
+/* The characters that are no cell of their own, whatever the locale says. */
+static int
+isnocell(Rune u)
+{
+	return u >= 0x300 && (u <= 0x36f || BETWEEN(u, 0x200b, 0x200f) ||
+	       BETWEEN(u, 0x20d0, 0x20f0) || BETWEEN(u, 0xfe00, 0xfe0f) ||
+	       BETWEEN(u, 0xe0020, 0xe007f));
+}
+
+/* One of the letters flags are made of, two each. */
+#define ISFLAG(u) BETWEEN(u, 0x1f1e6, 0x1f1ff)
 
 char
 utf8encodebyte(Rune u, size_t i)
@@ -1033,7 +1153,7 @@ selsnap(int *x, int *y, int direction)
 		 * beginning of a line.
 		 */
 		prevgp = &HLINE(*y)[*x];
-		prevdelim = ISDELIM(prevgp->u);
+		prevdelim = ISDELIM(tfirst(prevgp->u));
 		for (;;) {
 			newx = *x + direction;
 			newy = *y;
@@ -1055,7 +1175,7 @@ selsnap(int *x, int *y, int direction)
 				break;
 
 			gp = &HLINE(newy)[newx];
-			delim = ISDELIM(gp->u);
+			delim = ISDELIM(tfirst(gp->u));
 			if (!(gp->mode & ATTR_WDUMMY) && (delim != prevdelim
 					|| (delim && gp->u != prevgp->u)))
 				break;
@@ -1096,7 +1216,7 @@ char *
 getsel(void)
 {
 	char *str = NULL, *ptr = NULL;
-	size_t size = 0, used, most = (size_t)(term.col + 1) * UTF_SIZ;
+	size_t size = 0, used, most = (size_t)(term.col + 1) * CELLUTF;
 	int y, lastx, linelen, wrapped;
 	const Glyph *gp, *last;
 
@@ -1142,7 +1262,7 @@ getsel(void)
 				continue;
 			}
 
-			ptr += utf8encode(gp->u, ptr);
+			ptr += cellencode(gp->u, ptr);
 		}
 
 		/*
@@ -3235,7 +3355,7 @@ kscroll(int n)
 static int
 findeq(Rune u, Rune r)
 {
-	if (u == r)
+	if ((u = tfirst(u)) == r)
 		return 1;
 	if (find.cased)
 		return 0;
@@ -3254,6 +3374,7 @@ static uchar findfold[0x600];  /* of those up to there, two bytes in a row */
 static uchar
 findbyte(Rune u)
 {
+	u = tfirst(u);
 	if (u >= 0x80 && !find.cased)
 		u = towlower(u);
 	if (u >= 0x80)
@@ -3515,6 +3636,9 @@ tfindtext(const char *s, size_t n)
 	for (; s && n > 0 && (uchar)*s >= ' ' && find.n < LEN(find.r); s += l, n -= l) {
 		if (!(l = utf8decode(s, &r, n)))
 			break;
+		/* (a cell is found by its first character) */
+		if (runewidth(r) == 3 && (isnocell(r) || wcwidth(r) == 0))
+			continue;
 		find.r[find.n++] = r;
 	}
 	/* all of it in lower case is compared so (findeq) */
@@ -4309,6 +4433,10 @@ tsetattr(const int *attr, uint32_t sub, int l)
 		case 9:
 			term.c.attr.mode |= ATTR_STRUCK;
 			break;
+		case 21:
+			term.c.attr.mode |= ATTR_UNDERLINE;
+			tsetdecorstyle(&term.c.attr, UNDERLINE_DOUBLE);
+			break;
 		case 22:
 			term.c.attr.mode &= ~(ATTR_BOLD | ATTR_FAINT);
 			break;
@@ -4498,6 +4626,8 @@ tsetmode(int priv, int set, const int *args, int narg)
 				if (set)
 					clock_gettime(CLOCK_MONOTONIC, &term.synct);
 				break;
+			case 2027: /* emoji put together are one: always so */
+				break;
 			/* Not implemented mouse modes. See comments there. */
 			case 1001: /* mouse highlight mode; can hang the
 				      terminal by design when implemented. */
@@ -4553,6 +4683,8 @@ tmodestate(int priv, int n)
 	};
 	int i, on = -1;
 
+	if (priv && n == 2027) /* emoji put together are one: always so */
+		return 3;
 	for (i = 0; priv && i < LEN(win); i++) {
 		if (win[i].n == n)
 			on = xmodeset(win[i].flag);
@@ -5191,14 +5323,14 @@ tdumpsel(void)
 void
 tdumpline(int n)
 {
-	char buf[UTF_SIZ];
+	char buf[JOINMOST * UTF_SIZ];
 	const Glyph *bp, *end;
 
 	bp = &term.line[n][0];
 	end = &bp[MIN(tlinelen(n), term.col) - 1];
 	if (bp != end || bp->u != ' ') {
 		for ( ; bp <= end; ++bp)
-			tprinter(buf, utf8encode(bp->u, buf));
+			tprinter(buf, cellencode(bp->u, buf));
 	}
 	tprinter("\n", 1);
 }
@@ -5484,6 +5616,121 @@ eschandle(uchar ascii)
 	return 1;
 }
 
+/* The cell written last, left of the cursor; NULL if there is none. */
+static Glyph *
+tcellbefore(int *x)
+{
+	*x = term.c.state & CURSOR_WRAPNEXT ? term.c.x : term.c.x - 1;
+	if (*x > 0 && (term.line[term.c.y][*x].mode & ATTR_WDUMMY))
+		--*x;
+	if (*x < 0 || (term.line[term.c.y][*x].mode & (ATTR_IMAGE | ATTR_WDUMMY)))
+		return NULL;
+	return &term.line[term.c.y][*x];
+}
+
+/* That cell gets one more character. */
+static void
+tjoincell(Glyph *g, int x, Rune u)
+{
+	if (tselected(x, term.c.y))
+		selgone();
+	g->u = tjoin(g->u, u);
+	USED(term.c.y, MIN(x + 2, term.col));
+	term.dirty[term.c.y] |= 1;
+}
+
+/* That cell, just left of the cursor, is to be two; 0: there is no room. */
+static int
+twiden(Glyph *g, int x)
+{
+	Glyph keep = *g;
+
+	if (g->mode & ATTR_WIDE)
+		return 1;
+	if ((term.c.state & CURSOR_WRAPNEXT) || x + 1 != term.c.x)
+		return 0;
+	tsetchar(' ', &keep, x + 1, term.c.y);
+	g->mode |= ATTR_WIDE;
+	term.line[term.c.y][x+1].u = '\0';
+	term.line[term.c.y][x+1].mode = ATTR_WDUMMY;
+	USED(term.c.y, x + 2);
+	if (x + 2 < term.col)
+		tmoveto(x + 2, term.c.y);
+	else
+		term.c.state |= CURSOR_WRAPNEXT;
+	return 1;
+}
+
+/* A character that is no cell of its own: a part of the one before it. */
+static void
+tputmark(Rune u)
+{
+	Glyph *g;
+	Rune first;
+	int x;
+
+	if (!(g = tcellbefore(&x)))
+		return;
+	first = tfirst(g->u);
+	/* U+FE0F: the character before is to be an emoji, two cells (a digit,
+	 * too, which then gets a key around it) */
+	if (u == 0xfe0f) {
+		if (!(isemojibase(first) || BETWEEN(first, '0', '9') ||
+		      first == '#' || first == '*'))
+			return;
+		twiden(g, x);
+		if (!(g->mode & ATTR_WIDE))
+			return;
+	}
+	/* those that only tell where a line may end, or which way it goes */
+	if (u < 0x300 || u == 0x61c || u == 0x180e || u == 0x200b ||
+	    BETWEEN(u, 0x200e, 0x200f) || BETWEEN(u, 0x202a, 0x202e) ||
+	    BETWEEN(u, 0x2060, 0x206f) || u == 0xfeff)
+		return;
+	/* U+200C and U+200D between letters matter where letters are joined */
+	if (BETWEEN(u, 0x200c, 0x200d) && !isemojibase(first) && first < 0x590)
+		return;
+	if (g->u != ' ' && g->u >= 0x20)
+		tjoincell(g, x, u);
+}
+
+/*
+ * A character with a width that goes into the cell before it all the same:
+ * an emoji after U+200D, a skin's colour, a flag's second letter. 0: it
+ * does not.
+ */
+static int
+tputjoined(Rune u)
+{
+	Rune all[JOINMOST], first;
+	Glyph *g;
+	int n, x;
+
+	if (term.lastc == 0x200d ? !isemojibase(u) :
+	    !BETWEEN(u, 0x1f3fb, 0x1f3ff) && !ISFLAG(u))
+		return 0;
+	if (!term.lastc || !(g = tcellbefore(&x)))
+		return 0;
+	n = tjoined(g->u, all);
+	first = all[0];
+	if (n == JOINMOST)
+		return 0;
+	if (term.lastc == 0x200d) {
+		if (all[n-1] != 0x200d || !isemojibase(first))
+			return 0;
+	} else if (ISFLAG(u)) {
+		if (n != 1 || !ISFLAG(first))
+			return 0;
+	} else if (!isemojibase(first) || ISFLAG(first) || all[n-1] == 0x200d) {
+		return 0;
+	}
+	if (!twiden(g, x))
+		return 0;
+	tjoincell(g, x, u);
+	term.lastc = u;
+	return 1;
+}
+
 void
 tputc(Rune u)
 {
@@ -5609,14 +5856,14 @@ check_control_code:
 	/* an emoji by default is two cells, whatever the locale says */
 	if (width == 1 && isemojipresentation(u))
 		width = 2;
-	/* U+FE0F is no cell of its own, whatever the locale says */
-	if (u == 0xfe0f)
+	if (isnocell(u))
 		width = 0;
+	if (width > 0 && u >= 0xa9 && tputjoined(u))
+		return;
 
 	if (width == 0) {
-		// It's probably a combining char. Combining characters are not
-		// supported, so we just ignore them, unless it denotes the row and
-		// column of an image character.
+		// A combining char: the row or column of an image character, or
+		// a part of the character before it.
 		if (term.c.y <= 0 && term.c.x <= 0)
 			return;
 		else if (term.c.x == 0)
@@ -5634,24 +5881,8 @@ check_control_code:
 			else if (diaccount == 2)
 				tsetimg4thbyteplus1(gp, num);
 			tsetimgdiacriticcount(gp, diaccount + 1);
-		}
-		/* U+FE0F: the character before is to be an emoji, two cells */
-		if (u == 0xfe0f && !(term.c.state & CURSOR_WRAPNEXT) &&
-		    term.c.x > 0 && term.c.x < term.col) {
-			Glyph *b = &term.line[term.c.y][term.c.x-1];
-			if (!(b->mode & (ATTR_WIDE|ATTR_WDUMMY|ATTR_IMAGE)) && isemojibase(b->u)) {
-				Glyph keep = *b;
-				int x = term.c.x;
-				tsetchar(' ', &keep, x, term.c.y);
-				b->mode |= ATTR_WIDE;
-				term.line[term.c.y][x].u = '\0';
-				term.line[term.c.y][x].mode = ATTR_WDUMMY;
-				USED(term.c.y, x + 1);
-				if (x + 1 < term.col)
-					tmoveto(x + 1, term.c.y);
-				else
-					term.c.state |= CURSOR_WRAPNEXT;
-			}
+		} else {
+			tputmark(u);
 		}
 		term.lastc = u;
 		return;
@@ -5827,7 +6058,7 @@ runewidth(Rune u)
 		return 3;
 	if (!seen[u]) {
 		/* (as in tputc, whatever the locale says) */
-		w = u == 0xfe0f ? 0 : isemojipresentation(u) ? 2 : wcwidth(u);
+		w = isnocell(u) ? 0 : isemojipresentation(u) ? 2 : wcwidth(u);
 		if (w == -1)
 			w = 1;
 		seen[u] = ISCONTROL(u) || !BETWEEN(w, 1, 2) || diacritic_to_num(u) ||
@@ -5880,7 +6111,7 @@ tputrun(const char *s, int len)
 	Line line;
 
 	if (term.esc || (term.c.state & (CURSOR_WRAPNEXT|CURSOR_ORIGIN)) ||
-	    IS_SET(MODE_PRINT) || IS_SET(MODE_INSERT) ||
+	    term.lastc == 0x200d || IS_SET(MODE_PRINT) || IS_SET(MODE_INSERT) ||
 	    term.trantbl[term.charset] == CS_GRAPHIC0 ||
 	    (sel.mode != SEL_EMPTY && sel.ob.x != -1))
 		return 0;
@@ -6780,7 +7011,7 @@ rowrtl(Line l)
 	int x;
 
 	for (x = 0; x < term.col; x++)
-		if (isrtl(l[x].u))
+		if (isrtl(tfirst(l[x].u)))
 			return 1;
 	return 0;
 }
@@ -7194,7 +7425,7 @@ tlinkat(int col, int row, int *x1, int *y1, int *x2, int *y2)
 	for (i = 0; i < n; i++) {
 		g[i] = TLINE(r0 + i / term.col)[i % term.col];
 		/* the second half of a wide letter goes with it */
-		r[i] = g[i].mode & ATTR_WDUMMY ? 'x' : g[i].mode & ATTR_IMAGE ? ' ' : g[i].u;
+		r[i] = g[i].mode & ATTR_WDUMMY ? 'x' : g[i].mode & ATTR_IMAGE ? ' ' : tfirst(g[i].u);
 	}
 	if ((id = g[k].link) && linkurl[id]) {
 		for (a = k; a > 0 && g[a-1].link == id; a--)
@@ -7262,6 +7493,9 @@ getglyphat(int col, int row)
 static const HotField hotglyph[] = {
 	HF(Glyph, u), HF(Glyph, mode), HF(Glyph, link), HF(Glyph, fg),
 	HF(Glyph, bg), HF(Glyph, decor),
+};
+static const HotField hotjoin[] = {
+	HF(Join, before), HF(Join, last),
 };
 static const HotField hotcursor[] = {
 	HF(TCursor, attr), HF(TCursor, x), HF(TCursor, y), HF(TCursor, state),
@@ -7375,6 +7609,8 @@ tsave(void)
 		hotmore(linkurl[i], strlen(linkurl[i]) + 1);
 	}
 
+	hotput("joined", joins.j, sizeof(Join), joins.n, hotjoin, LEN(hotjoin));
+
 	/* the scrollback, packed as it is */
 	if (term.hist && term.histn > 0) {
 		h.i = term.histi;
@@ -7462,6 +7698,19 @@ tload(void)
 			i = (uchar)s[0] | (uchar)s[1] << 8;
 			free(linkurl[i]);
 			linkurl[i] = xstrdup(s += 2);
+		}
+	}
+
+	if (hotfind("joined", &p) && p.n && p.n < JOINEDMAX) {
+		joinroom(p.n);
+		n = hotcopy(&p, 0, joins.j, sizeof(Join), p.n, hotjoin, LEN(hotjoin));
+		for (joins.n = 0; joins.n < n; joins.n++) {
+			Join *j = &joins.j[joins.n];
+
+			/* (each goes on from an earlier one) */
+			if (j->before >= JOINED + joins.n)
+				j->before = 0xfffd;
+			joins.at[joinslot(j->before, j->last)] = joins.n + 1;
 		}
 	}
 
