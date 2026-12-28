@@ -77,6 +77,9 @@
 # 0 is right of the text or below it, 50 half on each side, 100 before it
 #align-x = 0
 #align-y = 0
+# what is around a full-screen program (an editor, btop) has the colour the
+# program gave its cells there; false: it is always the background's
+#padding-extend = true
 # a title bar with buttons where the desktop gives windows none, as GNOME does
 # (Wayland; other desktops have their own say)
 #title-bar = true

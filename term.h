@@ -166,6 +166,8 @@ int tcellgoeson(int, int, int (*)(const Glyph *, const Glyph *));
 char *getsel(void);
 
 Glyph getglyphat(int, int);
+int tbacked(int, int, Glyph *);
+int tedgerow(int);
 char *tlinkat(int, int, int *, int *, int *, int *);
 void tdirtrows(int, int);
 int tkbdflags(void);

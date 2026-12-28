@@ -2460,6 +2460,7 @@ hbligatures(XftGlyphFontSpec *specs, const Rune *runes, const Glyph **cells,
  * the cursor, stay in the order the program wrote them.
  */
 static int bidirow; /* the row being drawn has right-to-left text */
+static int inruns;  /* ... which is known: it is drawn by xdrawruns */
 
 static void
 hbbidi(XftGlyphFontSpec *specs, const Rune *runes, const Glyph **cells,
@@ -2998,6 +2999,102 @@ xdrawunderdashed(Draw draw, Color *color, int x, int y, int w,
 static void xdrawundercurl(Draw, Color *, int, int, int, int, int);
 #endif
 
+/* The colour of the room beside column x of row y, as it is shown. */
+static Color *
+xedgecolor(int x, int y, Color *made)
+{
+	XRenderColor c = { .alpha = 0xffff };
+	uint32_t i;
+	Glyph g;
+
+	if (IS_SET(MODE_REVERSE))
+		return &dc.col[defaultfg];
+	/* (dim and the other way round: a colour that is only made for it) */
+	if (!inruns || bidirow)
+		x = xlogicalcol(x, y);
+	if (!padextend || !tbacked(x, y, &g) ||
+	    (g.mode & (ATTR_REVERSE | ATTR_BOLD_FAINT)) == (ATTR_REVERSE | ATTR_FAINT))
+		return &dc.col[defaultbg];
+	i = g.mode & ATTR_REVERSE ? g.fg : g.bg;
+	if (IS_TRUECOL(i)) {
+		c.red = TRUERED(i);
+		c.green = TRUEGREEN(i);
+		c.blue = TRUEBLUE(i);
+		XftColorAllocValue(xw.dpy, xw.vis, xw.cmap, &c, made);
+		return made;
+	}
+	if (g.mode & ATTR_REVERSE && g.mode & ATTR_BOLD && boldbright && i < 8)
+		i += 8;
+	return &dc.col[i];
+}
+
+/* Some of the room around the text, from x0, y0 to x1, y1. */
+static void
+xborder(const Color *c, int x0, int y0, int x1, int y1)
+{
+	if (x0 >= x1 || y0 >= y1)
+		return;
+#ifdef WAYLAND
+	if (drawpass == 1) {
+		wdeferrect(c, x0, y0, x1 - x0, y1 - y0);
+		return;
+	}
+#endif
+	xstale(x0, y0, x1, y1);
+	XftDrawBackground(xw.draw, c, x0, y0, x1 - x0, y1 - y0);
+}
+
+/* What is above or below the columns x to x + n of the first or last row, from
+ * y0 to y1. */
+static void
+xborderrow(int x, int n, int y, int y0, int y1)
+{
+	Color made[2], *c, *d;
+	int i, from = x, k = 0;
+
+	if (y0 >= y1)
+		return;
+	if (!tedgerow(y)) {
+		from = x + n;
+		xborder(&dc.col[IS_SET(MODE_REVERSE) ? defaultfg : defaultbg],
+				win.hborderpx + x * win.cw, y0,
+				win.hborderpx + from * win.cw, y1);
+		return;
+	}
+	c = xedgecolor(x, y, &made[k]);
+	for (i = x + 1; i <= x + n; i++) {
+		d = i < x + n ? xedgecolor(i, y, &made[!k]) : NULL;
+		if (d && d->pixel == c->pixel)
+			continue;
+		xborder(c, win.hborderpx + from * win.cw, y0,
+				win.hborderpx + i * win.cw, y1);
+		from = i;
+		c = d;
+		k = !k;
+	}
+}
+
+/* What is left or right (from x0 to x1) of column x of a row that is at y0 to
+ * y1, the corners with it. */
+static void
+xborderside(int x, int y, int x0, int x1, int y0, int y1)
+{
+	Color made, *c, *d = &dc.col[IS_SET(MODE_REVERSE) ? defaultfg : defaultbg];
+	int top = y == 0 ? 0 : y0;
+	int end = y1 >= win.vborderpx + win.th ? win.h : y1;
+
+	if (x0 >= x1)
+		return;
+	c = xedgecolor(x, y, &made);
+	if (c->pixel != d->pixel && !tedgerow(y)) {
+		xborder(d, x0, top, x1, y0);
+		xborder(c, x0, y0, x1, y1);
+		xborder(d, x0, y1, x1, end);
+	} else {
+		xborder(c, x0, top, x1, end);
+	}
+}
+
 void
 xdrawglyphfontspecs(const XftGlyphFontSpec *specs, Glyph base, int len, int x, int y)
 {
@@ -3108,36 +3205,29 @@ xdrawglyphfontspecs(const XftGlyphFontSpec *specs, Glyph base, int len, int x, i
 	if (drawpass == 1) {
 		/* A picture comes over it: see wmaterial. The borders too, and
 		 * from left to right, so that a row stays one span. */
-		int top = y == 0 ? 0 : winy;
-		int end = winy + win.ch >= win.vborderpx + win.th ? win.h : winy + win.ch;
-		Color *border = &dc.col[IS_SET(MODE_REVERSE) ? defaultfg : defaultbg];
-
 		if (x == 0)
-			wdeferrect(border, 0, top, win.hborderpx, end - top);
+			xborderside(0, y, 0, win.hborderpx, winy, winy + win.ch);
 		if (y == 0)
-			wdeferrect(border, winx, 0, width, win.vborderpx);
+			xborderrow(x, charlen, y, 0, win.vborderpx);
 		wdeferrect(bg, winx, winy, width, win.ch);
-		if (end > winy + win.ch)
-			wdeferrect(border, winx, winy + win.ch, width, end - winy - win.ch);
-		if (winx + width >= win.hborderpx + win.tw && win.w > winx + width)
-			wdeferrect(border, winx + width, top, win.w - winx - width, end - top);
+		if (winy + win.ch >= win.vborderpx + win.th)
+			xborderrow(x, charlen, y, winy + win.ch, win.h);
+		if (winx + width >= win.hborderpx + win.tw)
+			xborderside(x + charlen - 1, y, winx + width, win.w,
+					winy, winy + win.ch);
 		return;
 	}
 #endif
-	/* Intelligent cleaning up of the borders. */
-	if (x == 0) {
-		xclear(0, (y == 0)? 0 : winy, win.hborderpx,
-			winy + win.ch +
-			((winy + win.ch >= win.vborderpx + win.th)? win.h : 0));
-	}
-	if (winx + width >= win.hborderpx + win.tw) {
-		xclear(winx + width, (y == 0)? 0 : winy, win.w,
-			((winy + win.ch >= win.vborderpx + win.th)? win.h : (winy + win.ch)));
-	}
+	/* The borders beside it. */
+	if (x == 0)
+		xborderside(0, y, 0, win.hborderpx, winy, winy + win.ch);
+	if (winx + width >= win.hborderpx + win.tw)
+		xborderside(x + charlen - 1, y, winx + width, win.w,
+				winy, winy + win.ch);
 	if (y == 0)
-		xclear(winx, 0, winx + width, win.vborderpx);
+		xborderrow(x, charlen, y, 0, win.vborderpx);
 	if (winy + win.ch >= win.vborderpx + win.th)
-		xclear(winx, winy + win.ch, winx + width, win.h);
+		xborderrow(x, charlen, y, winy + win.ch, win.h);
 
 	/* Clean up the region we want to draw to. */
 	xstale(winx, winy, winx + width, winy + win.ch);
@@ -3755,6 +3845,7 @@ xdrawruns(Line line, int x1, int y1, int x2, XftGlyphFontSpec *specs,
 	Glyph base, new;
 
 	bidirow = xhasrtl(line, x1, x2);
+	inruns = 1;
 	i = ox = 0;
 	for (x = x1; x < x2 && i < numspecs; x++) {
 		new = line[x];
@@ -3802,6 +3893,7 @@ xdrawruns(Line line, int x1, int y1, int x2, XftGlyphFontSpec *specs,
 	if (images && i > 0 && base.mode & ATTR_IMAGE)
 		xdrawimages(base, line, ox, y1, x);
 	bidirow = wasbidi;
+	inruns = 0;
 }
 
 /* Draw the images under the text (z < 0) of one row. */

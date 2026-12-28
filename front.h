@@ -169,6 +169,8 @@ static void xselected(Glyph *);
 /* bold text in one of the eight basic colours takes the bright one
  * (as st has always done; the Wayland build can turn it off in its file) */
 static int boldbright = 1;
+/* the room around a full-screen program has the colour of its cells there */
+static int padextend = 1;
 /* dim text is half way to its background, not at half its brightness
  * (which turns a colour dark and saturated); set in the Wayland build's file */
 static int faintblend = 0;

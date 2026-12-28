@@ -674,7 +674,8 @@ xdrawline_back(Line line, int x1, int y1, int x2)
 	plainkeep = 0;
 	if (!plain)
 		return;
-	px = MIN(win.hborderpx + (x + 1) * win.cw, win.w);
+	/* (beside the last cell may be its colour) */
+	px = x == xw.cols ? win.w : MIN(win.hborderpx + (x + 1) * win.cw, win.w);
 	for (; y < end; y++) {
 		if (x2 == xw.cols) {
 			b->plainx[y] = px;

@@ -7024,6 +7024,63 @@ rowrtl(Line l)
 	return 0;
 }
 
+/*
+ * Whether a program with a screen of its own gave cell x of row y a background
+ * that is not the terminal's: the room beside it is painted in it too, or a
+ * frame of another colour is seen around the program (xborder).
+ */
+int
+tbacked(int x, int y, Glyph *g)
+{
+	if (!IS_SET(MODE_ALTSCREEN))
+		return 0;
+	*g = TLINE(y)[x];
+	return (g->mode & ATTR_REVERSE ? g->fg : g->bg) != defaultbg &&
+		!(g->mode & ATTR_IMAGE);
+}
+
+/* The first and the last row were drawn with the room above and below them in
+ * the colours of their cells: only if all cells have one, as a status bar or
+ * what a program filled, not for a word that stands out in its row. */
+static char edged[2];
+static uint32_t edgedbg[2]; /* 1 + the colour, if it is one for all of them */
+
+int
+tedgerow(int y)
+{
+	return y == 0 ? edged[0] : y == term.row - 1 && edged[1];
+}
+
+/* If that is not so any more, or the row they were drawn for has moved (as
+ * rows top to bot did), all of the row is drawn again. */
+static void
+tedges(int top, int bot)
+{
+	Glyph g;
+	uint32_t bg, one;
+	int i, x, y, moved, same;
+
+	for (i = 0; i < 2; i++) {
+		y = i ? term.row - 1 : 0;
+		moved = BETWEEN(y, top, bot);
+		if (!term.dirty[y] && !moved)
+			continue;
+		for (x = 0, one = 0, same = 1; x < term.col && tbacked(x, y, &g); x++) {
+			bg = g.mode & ATTR_REVERSE ? g.fg : g.bg;
+			one = x ? one : bg;
+			/* (bold or dim makes another one of the text's) */
+			same &= bg == one && !(g.mode & ATTR_REVERSE);
+		}
+		if (edged[i] != (x == term.col) || (moved && edged[i] &&
+		    (!same || one + 1 != edgedbg[i]))) {
+			term.shownok[y] = 0;
+			term.dirty[y] |= 1;
+		}
+		edged[i] = x == term.col;
+		edgedbg[i] = edged[i] && same ? one + 1 : 0;
+	}
+}
+
 void
 drawregion(int x1, int y1, int x2, int y2)
 {
@@ -7037,6 +7094,7 @@ drawregion(int x1, int y1, int x2, int y2)
 		to = xrealloc(to, cap * sizeof(*to));
 	}
 	xstartimagedraw(term.dirty, term.row);
+	tedges(0, -1);
 
 	/*
 	 * A row that only may have changed is not drawn when its cells are
@@ -7245,6 +7303,7 @@ draw(void)
 	if (pend.n) {
 		tshownmove(pend.top, pend.bot, pend.n);
 		xscroll(pend.top, pend.bot, pend.n);
+		tedges(pend.top, pend.bot);
 		pend.n = 0;
 		if (trail)
 			tdirtrows(0, term.row - 1);
