@@ -230,6 +230,10 @@ static void copying(void) {
 }
 
 static void pictures(void) {
+	fresh("до");
+	tcreateimgplaceholder(4, 1, 3, 1, 1, NULL);
+	put("\033[1;6Hпосле");
+	expect("no image codes in copied text", copies(0, 0, 9, 0, SEL_REGULAR, "до после"));
 	fresh("");
 	coveredimage = 0;
 	tcreateimgplaceholder(5, 1, 10, 3, 1, NULL);

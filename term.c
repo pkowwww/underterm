@@ -1227,7 +1227,7 @@ getsel(void)
 	/* append every set & selected glyph to the selection */
 	for (y = sel.nb.y; y <= sel.ne.y; y++) {
 		/* room for a full row, its end and that of the text */
-		used = ptr - str;
+		used = str ? ptr - str : 0;
 		if (size - used < most) {
 			size = MAX(2 * size, used + most);
 			str = xrealloc(str, size);
@@ -1253,18 +1253,23 @@ getsel(void)
 		while (!wrapped && last >= gp && last->u == ' ')
 			--last;
 
+		char *start = ptr;
+		int image = 0;
 		for ( ; gp <= last; ++gp) {
 			if (gp->mode & (ATTR_WDUMMY | ATTR_WPAD))
 				continue;
-
 			if (gp->mode & ATTR_IMAGE) {
-				// TODO: Copy diacritics as well
-				ptr += utf8encode(IMAGE_PLACEHOLDER_CHAR, ptr);
+				image = 1;
 				continue;
 			}
-
+			/* keep words on either side of a picture apart */
+			if (image && ptr > start && ptr[-1] != ' ' && gp->u != ' ')
+				*ptr++ = ' ';
+			image = 0;
 			ptr += cellencode(gp->u, ptr);
 		}
+		if (image && ptr == start)
+			continue;
 
 		/*
 		 * Copy and pasting of line endings is inconsistent
