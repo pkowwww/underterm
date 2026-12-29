@@ -46,6 +46,8 @@ In process lists (`ps`, `btop`) both programs appear under the short name `undtr
 
 It identifies itself as `TERM=underterm-256color` (programs that judge colour support by the name look for that ending; `underterm` is the same description) with its own terminal description (`underterm.info`), and sets `COLORTERM=truecolor` and `TERM_PROGRAM=underterm`.
 
+Show a local picture with `underterm-img photo.jpg` (needs ffmpeg and GNU base64). OSC 1337 accepts inline PNGs at their original size.
+
 ## Compared with other terminals
 
 What each has, as shipped:
