@@ -627,6 +627,7 @@ static struct setting {
 	{ "padding-x",         SET_INT,     &padx0, 0, 1000 },
 	{ "padding-y",         SET_INT,     &pady0, 0, 1000 },
 	{ "padding-extend",    SET_BOOL,    &padextend },
+	{ "stretch",           SET_BOOL,    &stretch },
 	{ "align-x",           SET_INT,     &anysize_halign, 0, 100 },
 	{ "align-y",           SET_INT,     &anysize_valign, 0, 100 },
 	{ "title-bar",         SET_BOOL,    &titlebar },

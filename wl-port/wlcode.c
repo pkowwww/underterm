@@ -633,10 +633,10 @@ void
 xdrawline_back(Line line, int x1, int y1, int x2)
 {
 	WBuf *b = xw.back;
-	int y = win.vborderpx + y1 * win.ch, end = y + win.ch, x, px, plain, i;
+	int y = yrow(y1), end = yrow(y1 + 1), x, px, plain, i;
 	int to = x2, had = win.w;
-	int px1 = x1 == 0 ? 0 : MIN(win.hborderpx + x1 * win.cw, win.w);
-	int px2 = x2 == xw.cols ? win.w : MIN(win.hborderpx + x2 * win.cw, win.w);
+	int px1 = x1 == 0 ? 0 : MIN(xcol(x1), win.w);
+	int px2 = x2 == xw.cols ? win.w : MIN(xcol(x2), win.w);
 	uint32_t bg = wbackground();
 
 	end = MIN(end >= win.vborderpx + win.th ? win.h : end, win.h);
@@ -657,7 +657,7 @@ xdrawline_back(Line line, int x1, int y1, int x2)
 		/* how far the row had something in this buffer */
 		for (had = 0, i = y; i < end; i++)
 			had = MAX(had, b->plainc[i] == bg ? b->plainx[i] : win.w);
-		to = (MAX(had - win.hborderpx, 0) + win.cw - 1) / win.cw;
+		to = had > win.hborderpx ? colat(had - 1) + 1 : 0;
 		to = MIN(MAX(to, x + 1), x2);
 	}
 	wfresh(px1, y, px2, end);
@@ -675,7 +675,7 @@ xdrawline_back(Line line, int x1, int y1, int x2)
 	if (!plain)
 		return;
 	/* (beside the last cell may be its colour) */
-	px = x == xw.cols ? win.w : MIN(win.hborderpx + (x + 1) * win.cw, win.w);
+	px = x == xw.cols ? win.w : MIN(xcol(x + 1), win.w);
 	for (; y < end; y++) {
 		if (x2 == xw.cols) {
 			b->plainx[y] = px;
@@ -1122,7 +1122,7 @@ xlayer(uint32_t image_id, uint32_t placement_id, int x, int y, int cols,
 	GrApart a;
 	LBuf *l;
 	double now;
-	int x0, y0, x1, y1, mx, my, wx, wy, ux, uy, uw, uh;
+	int x0, y0, x1, y1, ex, ey, mx, my, wx, wy, ux, uy, uw, uh;
 
 	gr_layered_image = 0;
 	if (!image_id) {
@@ -1135,12 +1135,17 @@ xlayer(uint32_t image_id, uint32_t placement_id, int x, int y, int cols,
 	if (!xw.subcompositor || !xw.viewport || !wdirectok() ||
 	    !gr_apart(image_id, placement_id, cols, rows, win.cw, win.ch, &a))
 		return 0;
-	x0 = wx = win.hborderpx + x * win.cw;
-	y0 = wy = win.vborderpx + y * win.ch;
-	x1 = x0 + a.w;
-	y1 = y0 + a.h;
+	x0 = wx = xcol(x);
+	y0 = wy = yrow(y);
+	/* where some cells are a pixel larger the compositor makes it as large */
+	ex = xcol(x + cols) - wx - cols * win.cw;
+	ey = yrow(y + rows) - wy - rows * win.ch;
+	x1 = x0 + a.w + ex;
+	y1 = y0 + a.h + ey;
 	wunits(&x0, &x1, &ux, &uw);
 	wunits(&y0, &y1, &uy, &uh);
+	x1 -= ex;
+	y1 -= ey;
 	mx = a.origin % a.stride;
 	my = a.origin / a.stride;
 	if (wx - x0 > mx || x1 - wx - a.w > MIN(mx, a.stride - mx - a.w) ||
@@ -1744,7 +1749,7 @@ wlwake(void)
 	if (!xw.gave && tchangedrows(rows) && memchr(rows, 0, xw.rows)) {
 		xw.same = xrealloc(xw.same, win.h);
 		for (y = 0; y < win.h; y++) {
-			r = (y - win.vborderpx) / win.ch;
+			r = rowat(y);
 			LIMIT(r, 0, xw.rows - 1);
 			xw.same[y] = !rows[r];
 		}
@@ -1763,8 +1768,8 @@ xresize(int col, int row)
 {
 	WBuf *b;
 
-	win.tw = col * win.cw;
-	win.th = row * win.ch;
+	win.tw = col * win.cw + win.ex;
+	win.th = row * win.ch + win.ey;
 	xw.cols = col;
 	xw.rows = row;
 
@@ -1916,6 +1921,19 @@ xstartdraw(void)
 	return 1;
 }
 
+/* Some of the picture is drawn once more, at tox, toy. */
+static void
+xcopypix(int x, int y, int w, int h, int tox, int toy)
+{
+	uint32_t *d = xw.back->data;
+	int i;
+
+	grwl_touch(MIN(y, toy), MAX(y, toy) + h);
+	for (i = 0; i < h; i++)
+		memmove(d + (size_t)(toy + i) * win.w + tox,
+				d + (size_t)(y + i) * win.w + x, (size_t)w * 4);
+}
+
 /*
  * Rows top to bot of the picture move up n rows (down for n < 0): what was
  * drawn there is the same text one or more rows away. The rows moved out
@@ -1927,10 +1945,29 @@ xscroll(int top, int bot, int n)
 	WBuf *b = xw.back, *f = xw.front;
 	int h = (bot - top + 1 - abs(n)) * win.ch;
 	int y = win.vborderpx + top * win.ch, d = n * win.ch;
-	int yd, ys, i;
+	int yd, ys, i, r;
 
 	if (h <= 0)
 		return;
+	if (win.ey) {
+		/* row by row: they are not all as high, and one that moves to a
+		 * place of another height is drawn again (draw) */
+		wneed(yrow(bot + 1));
+		for (r = 0; r <= bot - top - abs(n); r++) {
+			i = n > 0 ? top + r : bot - r;
+			if (xrowh(i) != xrowh(i + n))
+				continue;
+			ys = yrow(i + n);
+			for (yd = yrow(i); yd < yrow(i + 1); yd++, ys++) {
+				wcopyrow(b, yd, b->stale[ys] && f && f != b ? f : b,
+						ys, 0, 0);
+				b->nstale -= b->stale[yd];
+				b->stale[yd] = 0;
+			}
+		}
+		wdamage(yrow(top), yrow(bot + 1));
+		return;
+	}
 	wneed(y + h + abs(d));
 	/*
 	 * Row by row, from where the latest picture of the row is: this
@@ -2104,8 +2141,8 @@ wlimspot(void)
 	if (!xw.ti || !xw.tion)
 		return;
 	zwp_text_input_v3_set_cursor_rectangle(xw.ti,
-			(win.hborderpx + xw.spotx * win.cw) * 120 / xw.scale,
-			(win.vborderpx + xw.spoty * win.ch) * 120 / xw.scale,
+			xcol(xw.spotx) * 120 / xw.scale,
+			yrow(xw.spoty) * 120 / xw.scale,
 			win.cw * 120 / xw.scale, win.ch * 120 / xw.scale);
 	zwp_text_input_v3_commit(xw.ti);
 }
@@ -3081,8 +3118,10 @@ xinit(int cols, int rows)
 		wx11();
 		die("no Wayland display (under X11 the program is underterm-x11)\n");
 	}
-	if (hoton)
+	if (hoton) {
 		hotload();
+		wllengths(); /* (its scale may be another) */
+	}
 	xw.registry = wl_display_get_registry(xw.dpy);
 	wl_registry_add_listener(xw.registry, &reglistener, NULL);
 	wl_display_roundtrip(xw.dpy);

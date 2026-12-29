@@ -225,12 +225,57 @@ toggleimages(const Arg *arg)
 	redraw();
 }
 
+/*
+ * Where column x and row y begin. With `stretch` the room that is too small
+ * for one more of them is shared out: some are a pixel larger than the others
+ * (win.cw, win.ch), always the same ones.
+ */
+static int
+xcol(int x)
+{
+	return win.hborderpx + x * win.cw + (win.ex ? x * win.ex / win.nx : 0);
+}
+
+static int
+yrow(int y)
+{
+	return win.vborderpx + y * win.ch + (win.ey ? y * win.ey / win.ny : 0);
+}
+
+/* The column and the row a pixel is in. */
+static int
+colat(int px)
+{
+	int x = (px - win.hborderpx) / win.cw;
+
+	while (win.ex && x > 0 && xcol(x) > px)
+		x--;
+	return x;
+}
+
+static int
+rowat(int py)
+{
+	int y = (py - win.vborderpx) / win.ch;
+
+	while (win.ey && y > 0 && yrow(y) > py)
+		y--;
+	return y;
+}
+
+/* How high row y is. */
+int
+xrowh(int y)
+{
+	return win.ey ? yrow(y + 1) - yrow(y) : win.ch;
+}
+
 int
 evcol(XEvent *e)
 {
 	int x = e->xbutton.x - win.hborderpx;
 	LIMIT(x, 0, win.tw - 1);
-	return x / win.cw;
+	return colat(x + win.hborderpx);
 }
 
 int
@@ -238,7 +283,7 @@ evrow(XEvent *e)
 {
 	int y = e->xbutton.y - win.vborderpx;
 	LIMIT(y, 0, win.th - 1);
-	return y / win.ch;
+	return rowat(y + win.vborderpx);
 }
 
 void
@@ -934,7 +979,7 @@ bmotion(XEvent *e)
 void
 cresize(int width, int height)
 {
-	int col, row;
+	int col, row, bx = MAX(borderpx, padx), by = MAX(borderpx, pady);
 
 	held.on = termpartly = 0;
 	if (width != 0)
@@ -942,13 +987,28 @@ cresize(int width, int height)
 	if (height != 0)
 		win.h = height;
 
-	col = (win.w - 2 * MAX(borderpx, padx)) / win.cw;
-	row = (win.h - 2 * MAX(borderpx, pady)) / win.ch;
+	if (stretch)
+		bx = padx, by = pady;
+	col = (win.w - 2 * bx) / win.cw;
+	row = (win.h - 2 * by) / win.ch;
 	col = MAX(1, col);
 	row = MAX(1, row);
 
 	win.hborderpx = padx + (win.w - 2 * padx - col * win.cw) * anysize_halign / 100;
 	win.vborderpx = pady + (win.h - 2 * pady - row * win.ch) * anysize_valign / 100;
+	win.nx = col;
+	win.ny = row;
+	win.ex = win.ey = 0;
+#ifndef __ANDROID__
+	if (stretch) {
+		win.ex = win.w - 2 * bx - col * win.cw;
+		win.ey = win.h - 2 * by - row * win.ch;
+		LIMIT(win.ex, 0, col);
+		LIMIT(win.ey, 0, row);
+		win.hborderpx = (win.w - col * win.cw - win.ex) / 2;
+		win.vborderpx = (win.h - row * win.ch - win.ey) / 2;
+	}
+#endif
 
 #ifndef __ANDROID__
 	/* one that goes on for another program (hot.h) has its screen */
@@ -956,7 +1016,7 @@ cresize(int width, int height)
 #endif
 	tresize(col, row);
 	xresize(col, row);
-	ttyresize(win.tw, win.th);
+	ttyresize(col * win.cw, row * win.ch);
 }
 
 #ifndef __ANDROID__
@@ -1668,6 +1728,13 @@ xlinkhover(int col, int row, int ctrl)
 	return 1;
 }
 
+static void xseams(void);
+#ifndef __ANDROID__
+static void xcopypix(int, int, int, int, int, int);
+#else
+#define xcopypix(x, y, w, h, tox, toy) ((void)0) /* (no stretch there) */
+#endif
+
 /* The line under the link the pointer is over, after the text is drawn. */
 static void
 xdrawhover(void)
@@ -1681,10 +1748,9 @@ xdrawhover(void)
 	for (y = hover.y1; y <= hover.y2; y++) {
 		a = y == hover.y1 ? hover.x1 : 0;
 		b = y == hover.y2 ? hover.x2 : cols - 1;
-		XftDrawRect(xw.draw, fg, win.hborderpx + a * win.cw,
-		            win.vborderpx + y * win.ch + dc.font.ascent +
+		XftDrawRect(xw.draw, fg, xcol(a), yrow(y) + dc.font.ascent +
 		            MAX(1, (int)roundf(dc.font.height / 9.0)),
-		            (b - a + 1) * win.cw, thick);
+		            xcol(b + 1) - xcol(a), thick);
 	}
 }
 
@@ -1887,9 +1953,9 @@ xdrawbar(int y1, int y2, int moved)
 		return;
 	w = MAX(win.cw / 2, 4);
 	x = win.w - gap - w;
-	a = y1 <= 0 || change || moved ? 0 : win.vborderpx + y1 * win.ch;
+	a = y1 <= 0 || change || moved ? 0 : yrow(y1);
 	b = y2 >= win.th / win.ch - 1 || change || moved ? win.h :
-	    win.vborderpx + (y2 + 1) * win.ch;
+	    yrow(y2 + 1);
 	if (a < b && x >= win.hborderpx + win.tw)
 		xclear(x, a, x + w, b);
 	if (on) {
@@ -2128,15 +2194,15 @@ boxdraw(Rune r, uchar *a, int w, int h)
 
 #if defined(WAYLAND) || defined(__ANDROID__)
 /* They are the glyphs of a font of their own. */
-static WGlyph *boxglyphs[BOXES];
-static XftFont boxfont = { .glyphs = boxglyphs, .nglyphs = BOXES, .scale = 1 };
+static WGlyph *boxglyphs[4 * BOXES]; /* (cells of four sizes: stretch) */
+static XftFont boxfont = { .glyphs = boxglyphs, .nglyphs = 4 * BOXES, .scale = 1 };
 
 static void
 boxunload(void)
 {
 	int i;
 
-	for (i = 0; i < BOXES; i++) {
+	for (i = 0; i < 4 * BOXES; i++) {
 		if (boxglyphs[i] && boxglyphs[i]->img)
 			pixman_image_unref(boxglyphs[i]->img);
 		free(boxglyphs[i]);
@@ -2145,12 +2211,13 @@ boxunload(void)
 }
 
 static void
-boxspec(XftGlyphFontSpec *spec, Rune r, int i)
+boxspec(XftGlyphFontSpec *spec, Rune r, int i, int w, int h)
 {
-	int y, w = win.cw, h = win.ch, stride;
+	int y, stride;
 	uchar *a, *to;
 	WGlyph *g;
 
+	i += BOXES * ((w > win.cw) + 2 * (h > win.ch));
 	spec->font = &boxfont;
 	spec->glyph = i;
 	if (boxglyphs[i])
@@ -2173,35 +2240,36 @@ boxspec(XftGlyphFontSpec *spec, Rune r, int i)
 #else
 /* On X they are rectangles, as few as will do. */
 #define BOXGLYPH (1u << 27)
-static struct { uchar *a; Rune r; } boxglyphs[BOXES];
+static struct { uchar *a; Rune r; } boxglyphs[4 * BOXES];
 
 static void
 boxunload(void)
 {
 	int i;
 
-	for (i = 0; i < BOXES; i++) {
+	for (i = 0; i < 4 * BOXES; i++) {
 		free(boxglyphs[i].a);
 		boxglyphs[i].a = NULL;
 	}
 }
 
 static void
-boxspec(XftGlyphFontSpec *spec, Rune r, int i)
+boxspec(XftGlyphFontSpec *spec, Rune r, int i, int w, int h)
 {
+	i += BOXES * ((w > win.cw) + 2 * (h > win.ch));
 	spec->font = NULL;
 	spec->glyph = BOXGLYPH | i;
 	if (boxglyphs[i].a)
 		return;
-	boxglyphs[i].a = xmalloc((size_t)win.cw * win.ch);
-	boxdraw(r, boxglyphs[i].a, win.cw, win.ch);
+	boxglyphs[i].a = xmalloc((size_t)w * h);
+	boxdraw(r, boxglyphs[i].a, w, h);
 }
 
 static void
 xdrawbox(Color *fg, int i, int x0, int y0)
 {
 	const uchar *a = boxglyphs[i].a, *l;
-	int x, x1, y, y1, w = win.cw, h = win.ch;
+	int x, x1, y, y1, w = win.cw + i / BOXES % 2, h = win.ch + i / BOXES / 2;
 	Color c = *fg;
 
 	for (y = 0; y < h; y = y1) {
@@ -2495,9 +2563,9 @@ hbbidi(XftGlyphFontSpec *specs, const Rune *runes, const Glyph **cells,
 			           HB_DIRECTION_RTL);
 	}
 	/* each glyph in the column it is shown in */
-	for (i = 0, x = specs[0].x; i < n; i++) {
-		specs[visual[i]].x = x;
-		x += win.cw * (cells[visual[i]]->mode & ATTR_WIDE ? 2 : 1);
+	for (i = 0, x = colat(specs[0].x); i < n; i++) {
+		specs[visual[i]].x = xcol(x);
+		x += cells[visual[i]]->mode & ATTR_WIDE ? 2 : 1;
 	}
 }
 
@@ -2741,7 +2809,7 @@ xjoinedset(Font *font, Rune u, int wide, int frcflags)
 int
 xmakeglyphfontspecs(XftGlyphFontSpec *specs, const Glyph *glyphs, int len, int x, int y)
 {
-	float winx = win.hborderpx + x * win.cw, winy = win.vborderpx + y * win.ch, xp, yp;
+	float winx = xcol(x), winy = yrow(y), xp, yp;
 	ushort mode, prevmode = USHRT_MAX;
 	Font *font = &dc.font;
 	int frcflags = FRC_NORMAL, want, emoji;
@@ -2764,6 +2832,8 @@ xmakeglyphfontspecs(XftGlyphFontSpec *specs, const Glyph *glyphs, int len, int x
 		/* Fetch rune and mode for current glyph. */
 		rune = glyphs[i].u;
 		mode = glyphs[i].mode;
+		if (win.ex)
+			xp = xcol(x + i);
 
 		/* Skip dummy wide-character spacing: the second half of the
 		 * letter before. One that lost its letter (the core leaves
@@ -2782,7 +2852,8 @@ xmakeglyphfontspecs(XftGlyphFontSpec *specs, const Glyph *glyphs, int len, int x
 
 		/* so are lines and blocks */
 		if ((b = boxindex(rune)) >= 0) {
-			boxspec(&specs[numspecs], rune, b);
+			boxspec(&specs[numspecs], rune, b,
+					xcol(x + i + 1) - xcol(x + i), xrowh(y));
 			specs[numspecs].x = (short)xp;
 			specs[numspecs].y = (short)winy;
 			xp += win.cw * ((mode & ATTR_WIDE) ? 2.0f : 1.0f);
@@ -3057,8 +3128,7 @@ xborderrow(int x, int n, int y, int y0, int y1)
 	if (!tedgerow(y)) {
 		from = x + n;
 		xborder(&dc.col[IS_SET(MODE_REVERSE) ? defaultfg : defaultbg],
-				win.hborderpx + x * win.cw, y0,
-				win.hborderpx + from * win.cw, y1);
+				xcol(x), y0, xcol(from), y1);
 		return;
 	}
 	c = xedgecolor(x, y, &made[k]);
@@ -3066,8 +3136,7 @@ xborderrow(int x, int n, int y, int y0, int y1)
 		d = i < x + n ? xedgecolor(i, y, &made[!k]) : NULL;
 		if (d && d->pixel == c->pixel)
 			continue;
-		xborder(c, win.hborderpx + from * win.cw, y0,
-				win.hborderpx + i * win.cw, y1);
+		xborder(c, xcol(from), y0, xcol(i), y1);
 		from = i;
 		c = d;
 		k = !k;
@@ -3099,8 +3168,8 @@ void
 xdrawglyphfontspecs(const XftGlyphFontSpec *specs, Glyph base, int len, int x, int y)
 {
 	int charlen = len * ((base.mode & ATTR_WIDE) ? 2 : 1);
-	int winx = win.hborderpx + x * win.cw, winy = win.vborderpx + y * win.ch,
-	    width = charlen * win.cw;
+	int winx = xcol(x), winy = yrow(y), width = xcol(x + charlen) - winx,
+	    height = xrowh(y);
 	Color *fg, *bg, *temp, revfg, revbg, truefg, truebg;
 	XRenderColor colfg, colbg;
 	XRectangle r;
@@ -3206,32 +3275,32 @@ xdrawglyphfontspecs(const XftGlyphFontSpec *specs, Glyph base, int len, int x, i
 		/* A picture comes over it: see wmaterial. The borders too, and
 		 * from left to right, so that a row stays one span. */
 		if (x == 0)
-			xborderside(0, y, 0, win.hborderpx, winy, winy + win.ch);
+			xborderside(0, y, 0, win.hborderpx, winy, winy + height);
 		if (y == 0)
 			xborderrow(x, charlen, y, 0, win.vborderpx);
-		wdeferrect(bg, winx, winy, width, win.ch);
-		if (winy + win.ch >= win.vborderpx + win.th)
-			xborderrow(x, charlen, y, winy + win.ch, win.h);
+		wdeferrect(bg, winx, winy, width, height);
+		if (winy + height >= win.vborderpx + win.th)
+			xborderrow(x, charlen, y, winy + height, win.h);
 		if (winx + width >= win.hborderpx + win.tw)
 			xborderside(x + charlen - 1, y, winx + width, win.w,
-					winy, winy + win.ch);
+					winy, winy + height);
 		return;
 	}
 #endif
 	/* The borders beside it. */
 	if (x == 0)
-		xborderside(0, y, 0, win.hborderpx, winy, winy + win.ch);
+		xborderside(0, y, 0, win.hborderpx, winy, winy + height);
 	if (winx + width >= win.hborderpx + win.tw)
 		xborderside(x + charlen - 1, y, winx + width, win.w,
-				winy, winy + win.ch);
+				winy, winy + height);
 	if (y == 0)
 		xborderrow(x, charlen, y, 0, win.vborderpx);
-	if (winy + win.ch >= win.vborderpx + win.th)
-		xborderrow(x, charlen, y, winy + win.ch, win.h);
+	if (winy + height >= win.vborderpx + win.th)
+		xborderrow(x, charlen, y, winy + height, win.h);
 
 	/* Clean up the region we want to draw to. */
-	xstale(winx, winy, winx + width, winy + win.ch);
-	XftDrawBackground(xw.draw, bg, winx, winy, width, win.ch);
+	xstale(winx, winy, winx + width, winy + height);
+	XftDrawBackground(xw.draw, bg, winx, winy, width, height);
 	if (drawpass == 1)
 		return;
 text:
@@ -3241,7 +3310,7 @@ text:
 	 * of cells it was written in, so the whole row is its room. */
 	r.x = 0;
 	r.y = 0;
-	r.height = win.ch;
+	r.height = height;
 	r.width = bidirow ? win.tw : width;
 	XftDrawSetClipRectangles(xw.draw, bidirow ? win.hborderpx : winx,
 	                         winy, &r, 1);
@@ -3280,9 +3349,9 @@ text:
 		uint32_t style = tgetdecorstyle(&base);
 		int liney = winy + dc.font.ascent + gap;
 		/* Adjust liney to guarantee that a single underline fits. */
-		liney -= MAX(0, liney + thick - (winy + win.ch));
+		liney -= MAX(0, liney + thick - (winy + height));
 		if (style == UNDERLINE_DOUBLE) {
-			liney -= MAX(0, liney + doubleh - (winy + win.ch));
+			liney -= MAX(0, liney + doubleh - (winy + height));
 			XftDrawRect(xw.draw, &decor, winx, liney, width, thick);
 			XftDrawRect(xw.draw, &decor, winx,
 				    liney + doubleh - thick, width, thick);
@@ -3294,7 +3363,7 @@ text:
 			xdrawunderdashed(xw.draw, &decor, winx, liney, width,
 					 wavelen, 0.65, thick);
 		} else if (style == UNDERLINE_CURLY) {
-			liney -= MAX(0, liney + curlh - (winy + win.ch));
+			liney -= MAX(0, liney + curlh - (winy + height));
 			xdrawundercurl(xw.draw, &decor, winx, liney, width,
 				       curlh, thick);
 		} else {
@@ -3336,6 +3405,7 @@ xdrawglyph(Glyph g, int x, int y)
 		gr_flush_rects(xw.buf);
 		gr_drawing_under = 0;
 		gr_finish_drawing(xw.buf);
+		xseams();
 		drawpass = 2;
 		xdrawglyphfontspecs(&spec, g, numspecs, x, y);
 		drawpass = 0;
@@ -3346,6 +3416,7 @@ xdrawglyph(Glyph g, int x, int y)
 		gr_start_drawing(xw.buf, win.cw, win.ch);
 		xdrawoneimagecell(g, x, y);
 		gr_finish_drawing(xw.buf);
+		xseams();
 	}
 }
 
@@ -3376,13 +3447,14 @@ caretbox(int cx, int cy, float *x, float *y, float *w, float *h)
 {
 	int thick = cursorthickness;
 
-	*x = win.hborderpx + cx * win.cw;
-	*y = win.vborderpx + cy * win.ch;
-	*w = win.cw;
-	*h = win.ch;
+	*x = xcol(cx);
+	*y = yrow(cy);
+	*w = xcol(cx + 1) - xcol(cx);
+	*h = xrowh(cy);
 	if (win.cursor == 3 || win.cursor == 4) {
+		*y += *h;
 		*h = MIN(thick, win.ch);
-		*y += win.ch - *h;
+		*y -= *h;
 	} else if (win.cursor == 5 || win.cursor == 6) {
 		*w = MIN(thick, win.cw);
 	}
@@ -3547,9 +3619,9 @@ xdrawtrail(int cx, int cy)
 	for (y = top; y < bot; y++) {
 		if (!trailspan(y, &x1, &x2))
 			continue;
-		i = (y - win.vborderpx) / win.ch;
-		x1 = (x1 - win.hborderpx) / win.cw;
-		x2 = (x2 - 1 - win.hborderpx) / win.cw;
+		i = rowat(y);
+		x1 = colat(x1);
+		x2 = colat(x2 - 1);
 		if (caret.x1[i] > caret.x2[i])
 			caret.x1[i] = x1, caret.x2[i] = x2;
 		caret.x1[i] = MIN(caret.x1[i], x1);
@@ -3590,6 +3662,7 @@ xdrawcursor(int cx, int cy, Glyph g, int ox, int oy, Glyph og)
 {
 	Color drawcol;
 	int sx = xshowncol(cx, cy), sox = ox >= 0 ? xshowncol(ox, oy) : -1;
+	int x0 = xcol(sx), x1 = xcol(sx + 1), y0 = yrow(cy), y1 = yrow(cy + 1);
 
 	/* remove the old cursor (ox < 0: it is not there any more) */
 	if (ox >= 0) {
@@ -3632,8 +3705,7 @@ xdrawcursor(int cx, int cy, Glyph g, int ox, int oy, Glyph og)
 	}
 
 	/* draw the new one */
-	xstale(win.hborderpx + sx * win.cw, win.vborderpx + cy * win.ch,
-	       win.hborderpx + (sx + 1) * win.cw, win.vborderpx + (cy + 1) * win.ch);
+	xstale(x0, y0, x1, y1);
 	if (IS_SET(MODE_FOCUSED)) {
 		switch (win.cursor) {
 		case 7: /* st extension */
@@ -3647,36 +3719,92 @@ xdrawcursor(int cx, int cy, Glyph g, int ox, int oy, Glyph og)
 		case 3: /* Blinking Underline */
 		case 4: /* Steady Underline */
 			XftDrawRect(xw.draw, &drawcol,
-					win.hborderpx + sx * win.cw,
-					win.vborderpx + (cy + 1) * win.ch - \
+					x0,
+					y1 - \
 						MIN((int)cursorthickness, win.ch),
-					win.cw, MIN((int)cursorthickness, win.ch));
+					x1 - x0, MIN((int)cursorthickness, win.ch));
 			break;
 		case 5: /* Blinking bar */
 		case 6: /* Steady bar */
 			XftDrawRect(xw.draw, &drawcol,
-					win.hborderpx + sx * win.cw,
-					win.vborderpx + cy * win.ch,
-					MIN((int)cursorthickness, win.cw), win.ch);
+					x0,
+					y0,
+					MIN((int)cursorthickness, win.cw), y1 - y0);
 			break;
 		}
 	} else {
 		XftDrawRect(xw.draw, &drawcol,
-				win.hborderpx + sx * win.cw,
-				win.vborderpx + cy * win.ch,
-				win.cw - 1, 1);
+				x0,
+				y0,
+				x1 - x0 - 1, 1);
 		XftDrawRect(xw.draw, &drawcol,
-				win.hborderpx + sx * win.cw,
-				win.vborderpx + cy * win.ch,
-				1, win.ch - 1);
+				x0,
+				y0,
+				1, y1 - y0 - 1);
 		XftDrawRect(xw.draw, &drawcol,
-				win.hborderpx + (sx + 1) * win.cw - 1,
-				win.vborderpx + cy * win.ch,
-				1, win.ch - 1);
+				x1 - 1,
+				y0,
+				1, y1 - y0 - 1);
 		XftDrawRect(xw.draw, &drawcol,
-				win.hborderpx + sx * win.cw,
-				win.vborderpx + (cy + 1) * win.ch - 1,
-				win.cw, 1);
+				x0,
+				y1 - 1,
+				x1 - x0, 1);
+	}
+}
+
+/*
+ * Where cells are larger than the piece of a picture in them (stretch), its
+ * last pixels are there twice: these rows of cells, once it is drawn.
+ */
+static struct { int x1, x2, y; } *seams;
+static int nseams, seamcap;
+
+static void
+xseams(void)
+{
+	int i, x, y0, y1, px;
+
+	for (i = 0; i < nseams; i++) {
+		y0 = yrow(seams[i].y);
+		y1 = MIN(y0 + win.ch, win.h);
+		for (x = seams[i].x1; x < seams[i].x2; x++) {
+			px = xcol(x + 1) - 1;
+			if (px - xcol(x) == win.cw && px < win.w && y0 < y1)
+				xcopypix(px - 1, y0, 1, y1 - y0, px, y0);
+		}
+		px = xcol(seams[i].x1);
+		if (xrowh(seams[i].y) > win.ch && y1 < win.h && px < win.w)
+			xcopypix(px, y1 - 1, MIN(xcol(seams[i].x2), win.w) - px, 1,
+					px, y1);
+	}
+	nseams = 0;
+}
+
+/* The columns c1 to c2 of row `row` of a picture, in the cells from x, y on. */
+static void
+ximagerect(uint32_t image_id, uint32_t placement_id, int c1, int c2, int row,
+		int x, int y, int reverse)
+{
+	int n, i;
+
+	if (win.ex || win.ey) {
+		if (nseams == seamcap) {
+			seamcap += 64;
+			seams = xrealloc(seams, seamcap * sizeof(*seams));
+		}
+		seams[nseams].x1 = x;
+		seams[nseams].x2 = x + c2 - c1;
+		seams[nseams++].y = y;
+	}
+	/* as many cells at a time as have nothing between them */
+	for (; c1 < c2; c1 += n, x += n) {
+		n = c2 - c1;
+		for (i = 1; win.ex && i < n; i++)
+			if (xcol(x + i) - xcol(x) > i * win.cw)
+				n = i;
+		gr_append_imagerect(xw.buf, image_id, placement_id, c1, c1 + n,
+				row, row + 1, x, y, xcol(x), yrow(y),
+				win.cw, win.ch, reverse);
 	}
 }
 
@@ -3685,7 +3813,6 @@ xdrawcursor(int cx, int cy, Glyph g, int ox, int oy, Glyph og)
  * image ID and the same placement ID). */
 void
 xdrawimages(Glyph base, Line line, int x1, int y1, int x2) {
-	int y_pix = win.vborderpx + y1 * win.ch;
 	uint32_t image_id_24bits = base.fg & 0xFFFFFF;
 	uint32_t placement_id = tgetimgplacementid(&base);
 	// Columns and rows are 1-based, 0 means unspecified.
@@ -3743,16 +3870,11 @@ xdrawimages(Glyph base, Line line, int x1, int y1, int x2) {
 			uint32_t image_id = image_id_24bits;
 			if (last_id_4thbyteplus1)
 				image_id |= (last_id_4thbyteplus1 - 1) << 24;
-			if (last_row != 0) {
-				int x_pix =
-					win.hborderpx + last_start_x * win.cw;
-				gr_append_imagerect(
-					xw.buf, image_id, placement_id,
-					last_start_col - 1, last_col,
-					last_row - 1, last_row, last_start_x,
-					y1, x_pix, y_pix, win.cw, win.ch,
-					base.mode & ATTR_REVERSE);
-			}
+			if (last_row != 0)
+				ximagerect(image_id, placement_id,
+						last_start_col - 1, last_col,
+						last_row - 1, last_start_x, y1,
+						base.mode & ATTR_REVERSE);
 			last_start_col = cur_col;
 			last_start_x = x;
 		}
@@ -3773,28 +3895,22 @@ xdrawimages(Glyph base, Line line, int x1, int y1, int x2) {
 	if (last_id_4thbyteplus1)
 		image_id |= (last_id_4thbyteplus1 - 1) << 24;
 	// Draw the last contiguous stripe.
-	if (last_row != 0) {
-		int x_pix = win.hborderpx + last_start_x * win.cw;
-		gr_append_imagerect(xw.buf, image_id, placement_id,
-				    last_start_col - 1, last_col, last_row - 1,
-				    last_row, last_start_x, y1, x_pix, y_pix,
-				    win.cw, win.ch, base.mode & ATTR_REVERSE);
-	}
+	if (last_row != 0)
+		ximagerect(image_id, placement_id, last_start_col - 1, last_col,
+				last_row - 1, last_start_x, y1,
+				base.mode & ATTR_REVERSE);
 }
 
 /* Draw just one image cell without inheriting attributes from the left. */
 void xdrawoneimagecell(Glyph g, int x, int y) {
 	if (!(g.mode & ATTR_IMAGE))
 		return;
-	int x_pix = win.hborderpx + x * win.cw;
-	int y_pix = win.vborderpx + y * win.ch;
 	uint32_t row = tgetimgrow(&g) - 1;
 	uint32_t col = tgetimgcol(&g) - 1;
 	uint32_t placement_id = tgetimgplacementid(&g);
 	uint32_t image_id = tgetimgid(&g);
-	gr_append_imagerect(xw.buf, image_id, placement_id, col, col + 1, row,
-			    row + 1, x, y, x_pix, y_pix, win.cw, win.ch,
-			    g.mode & ATTR_REVERSE);
+	ximagerect(image_id, placement_id, col, col + 1, row, x, y,
+			g.mode & ATTR_REVERSE);
 }
 
 /* Prepare for image drawing. */
@@ -3806,6 +3922,7 @@ void xstartimagedraw(int *dirty, int rows) {
 /* Draw all queued image cells. */
 void xfinishimagedraw() {
 	gr_finish_drawing(xw.buf);
+	xseams();
 }
 
 
@@ -3867,7 +3984,7 @@ xdrawruns(Line line, int x1, int y1, int x2, XftGlyphFontSpec *specs,
 				numspecs -= i;
 				i = 0;
 			}
-			vx = (specs[0].x - win.hborderpx) / win.cw;
+			vx = colat(specs[0].x);
 			xdrawglyphfontspecs(specs, new, 1, vx, y1);
 			specs++;
 			numspecs--;
@@ -3939,9 +4056,7 @@ xdrawunder(Line under, int x1, int y1, int x2)
 		return;
 	}
 	xdrawunderwalk(under, x1, y1, s0);
-	gr_append_imagerect(xw.buf, image_id, placement_id, 0, s1 - s0,
-			    row - 1, row, s0, y1, win.hborderpx + s0 * win.cw,
-			    win.vborderpx + y1 * win.ch, win.cw, win.ch, 0);
+	ximagerect(image_id, placement_id, 0, s1 - s0, row - 1, s0, y1, 0);
 	xdrawunderwalk(under, s1, y1, x2);
 }
 
@@ -4058,13 +4173,14 @@ xflushunder(void)
 	grwl_textover = 0;
 	wmaterial(0, win.h);
 #endif
+	xseams();
 }
 
 /* The second pass of a row: the text over its pictures, if it has them. */
 void
 xdrawline_front(Line line, int x1, int y1, int x2)
 {
-	if (win.vborderpx + y1 * win.ch >= win.h || /* (held) */
+	if (yrow(y1) >= win.h || /* (held) */
 	    !hasunder(tunderline(y1), x1, x2) || x2 != specstride ||
 	    rownumspecs[y1] < 0)
 		return;

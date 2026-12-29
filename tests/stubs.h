@@ -41,3 +41,4 @@ int xoverlaid(void) { return 0; }
 int xlayer(uint32_t a, uint32_t b, int c, int d, int e, int f, int g) { return 0; }
 void xdrawtrail(int a, int b) {}
 int xtrailcells(int a, int *b, int *c) { return 0; }
+int xrowh(int y) { return 1; }

@@ -441,8 +441,8 @@ xsetsel(char *str)
 void
 xresize(int col, int row)
 {
-	win.tw = col * win.cw;
-	win.th = row * win.ch;
+	win.tw = col * win.cw + win.ex;
+	win.th = row * win.ch + win.ey;
 
 	XFreePixmap(xw.dpy, xw.buf);
 	xw.buf = XCreatePixmap(xw.dpy, xw.win, win.w, win.h,
@@ -782,6 +782,14 @@ xstartdraw(void)
 	return IS_SET(MODE_VISIBLE);
 }
 
+/* Some of the picture is drawn once more, at tox, toy. */
+static void
+xcopypix(int x, int y, int w, int h, int tox, int toy)
+{
+	xstale(tox, toy, tox + w, toy + h);
+	XCopyArea(xw.dpy, xw.buf, xw.buf, dc.gc, x, y, w, h, tox, toy);
+}
+
 /*
  * Rows top to bot of the buffer move up n rows (down for n < 0): what was
  * drawn there is the same text one or more rows away. The rows moved out
@@ -791,12 +799,21 @@ void
 xscroll(int top, int bot, int n)
 {
 	int h = (bot - top + 1 - abs(n)) * win.ch;
-	int y = win.vborderpx + top * win.ch;
+	int y = win.vborderpx + top * win.ch, r, i;
 
 	if (h <= 0)
 		return;
-	xstale(0, win.vborderpx + top * win.ch, win.w,
-	       win.vborderpx + (bot + 1) * win.ch);
+	xstale(0, yrow(top), win.w, yrow(bot + 1));
+	if (win.ey) {
+		/* (one that moves to a place of another height is drawn again) */
+		for (r = 0; r <= bot - top - abs(n); r++) {
+			i = n > 0 ? top + r : bot - r;
+			if (xrowh(i) == xrowh(i + n))
+				XCopyArea(xw.dpy, xw.buf, xw.buf, dc.gc, 0, yrow(i + n),
+						win.w, xrowh(i), 0, yrow(i));
+		}
+		return;
+	}
 	if (n > 0)
 		XCopyArea(xw.dpy, xw.buf, xw.buf, dc.gc, 0, y + n * win.ch,
 				win.w, h, 0, y);
@@ -832,8 +849,8 @@ xximspot(int x, int y)
 	if (xw.ime.xic == NULL)
 		return;
 
-	xw.ime.spot.x = borderpx + x * win.cw;
-	xw.ime.spot.y = borderpx + (y + 1) * win.ch;
+	xw.ime.spot.x = xcol(x);
+	xw.ime.spot.y = yrow(y + 1);
 
 	XSetICValues(xw.ime.xic, XNPreeditAttributes, xw.ime.spotlist, NULL);
 }

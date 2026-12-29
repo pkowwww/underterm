@@ -77,6 +77,8 @@
 # 0 is right of the text or below it, 50 half on each side, 100 before it
 #align-x = 0
 #align-y = 0
+# true: there is no such room, some columns and rows are a pixel larger instead
+#stretch = false
 # what is around a full-screen program (an editor, btop) has the colour the
 # program gave its cells there; false: it is always the background's
 #padding-extend = true

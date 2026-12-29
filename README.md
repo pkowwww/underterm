@@ -100,8 +100,8 @@ Read these with their conditions in mind:
 For Linux there are archives with both programs on the [releases page](https://github.com/tarilka0gg/underterm/releases/latest): `linux-x86_64` for any 64-bit Intel or AMD processor, `linux-aarch64` for 64-bit ARM.
 
 ```sh
-tar xf underterm-1.8.0-linux-x86_64.tar.xz
-underterm-1.8.0-linux-x86_64/install.sh      # into ~/.local: programs, terminal description, menu entry, icon, list of the settings
+tar xf underterm-1.9.0-linux-x86_64.tar.xz
+underterm-1.9.0-linux-x86_64/install.sh      # into ~/.local: programs, terminal description, menu entry, icon, list of the settings
 ```
 
 It needs glibc 2.38 or newer (Ubuntu 24.04, Debian 13, Fedora 39 and later; not Alpine, which has [its own package](#alpine-linux)) and the usual desktop libraries: Wayland, xkbcommon, pixman, fontconfig, freetype, HarfBuzz and libpng for `underterm`; Xlib, Xft, HarfBuzz and imlib2 for `underterm-x11`.
@@ -111,8 +111,8 @@ It needs glibc 2.38 or newer (Ubuntu 24.04, Debian 13, Fedora 39 and later; not 
 A package is with each release:
 
 ```sh
-curl -LO https://github.com/tarilka0gg/underterm/releases/download/v1.8.0/underterm-1.8.0-1-x86_64.pkg.tar.zst
-sudo pacman -U underterm-1.8.0-1-x86_64.pkg.tar.zst
+curl -LO https://github.com/tarilka0gg/underterm/releases/download/v1.9.0/underterm-1.9.0-1-x86_64.pkg.tar.zst
+sudo pacman -U underterm-1.9.0-1-x86_64.pkg.tar.zst
 ```
 
 or build it yourself:
@@ -129,8 +129,8 @@ It is not in the AUR.
 A package is with each release, for Alpine 3.22 and newer on `x86_64` and `aarch64`:
 
 ```sh
-wget https://github.com/tarilka0gg/underterm/releases/download/v1.8.0/underterm-1.8.0-r0-$(uname -m).apk
-doas apk add --allow-untrusted ./underterm-1.8.0-r0-$(uname -m).apk
+wget https://github.com/tarilka0gg/underterm/releases/download/v1.9.0/underterm-1.9.0-r0-$(uname -m).apk
+doas apk add --allow-untrusted ./underterm-1.9.0-r0-$(uname -m).apk
 ```
 
 (`--allow-untrusted` because it is not from Alpine's own servers and signed with a key your system does not know.) To build it yourself, with `alpine-sdk` and your user in the group `abuild`:
@@ -236,11 +236,13 @@ mouse = back paste
 | Text | `font`, `cell-width`, `cell-height`, `bold-is-bright`, `text-gamma`, `faint-blend`, `ligatures`, `box-drawing`, `braille-dot`, `blink-time` |
 | Colours | `background`, `foreground`, `cursor-color`, `cursor-text`, `selection-background`, `selection-foreground`, `palette` |
 | Cursor | `cursor-shape`, `cursor-thickness`, `cursor-blink`, `cursor-blink-time`, `cursor-blink-stop`, `cursor-trail`, `cursor-trail-fast`, `cursor-trail-slow`, `cursor-trail-distance` |
-| Window | `padding-x`, `padding-y`, `padding-extend`, `align-x`, `align-y`, `title-bar`, `background-opacity`, `background-blur`, `background-image`, `background-tint`, `background-change` |
+| Window | `padding-x`, `padding-y`, `padding-extend`, `stretch`, `align-x`, `align-y`, `title-bar`, `background-opacity`, `background-blur`, `background-image`, `background-tint`, `background-change` |
 | Scrollback, mouse, clipboard | `scrollback`, `wheel-lines`, `word-delimiters`, `double-click-time`, `triple-click-time`, `rectangle-select`, `mouse-override`, `scroll-bar`, `copy-on-select`, `copy-notice`, `clipboard-write`, `link-open` |
 | Drawing | `min-latency`, `max-latency`, `resize-delay`, `picture-memory`, `picture-files` |
 | Of windows opened from then on | `shell`, `term`, `columns`, `rows` |
 | Another file | `kitty-config` |
+
+A window is seldom a whole number of columns and rows, so a few pixels are left at the right and at the bottom. `stretch = true` shares them out: some columns and rows are a pixel larger, and what a program draws reaches the edge. With `padding-x = 0` and `padding-y = 0` nothing is left on any side.
 
 `colors`, in the syntax of a Ghostty theme or a kitty one (it may be a link to one). The same lines may be in `config`, where they count over these:
 

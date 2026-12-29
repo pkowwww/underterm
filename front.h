@@ -88,6 +88,8 @@ typedef struct {
 	int tw, th; /* tty width and height */
 	int w, h; /* window width and height */
 	int hborderpx, vborderpx;
+	int ex, ey; /* pixels shared out among the columns, the rows (stretch) */
+	int nx, ny; /* ... that many of them */
 	int ch; /* char height */
 	int cw; /* char width  */
 	int mode; /* window state/mode flags */
@@ -171,6 +173,7 @@ static void xselected(Glyph *);
 static int boldbright = 1;
 /* the room around a full-screen program has the colour of its cells there */
 static int padextend = 1;
+static int stretch = 0;
 /* dim text is half way to its background, not at half its brightness
  * (which turns a colour dark and saturated); set in the Wayland build's file */
 static int faintblend = 0;

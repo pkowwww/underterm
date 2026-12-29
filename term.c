@@ -7304,6 +7304,14 @@ draw(void)
 		tshownmove(pend.top, pend.bot, pend.n);
 		xscroll(pend.top, pend.bot, pend.n);
 		tedges(pend.top, pend.bot);
+		for (i = pend.top; i <= pend.bot; i++) {
+			/* (not moved: see xscroll) */
+			if (BETWEEN(i + pend.n, pend.top, pend.bot) &&
+			    xrowh(i) != xrowh(i + pend.n)) {
+				term.shownok[i] = 0;
+				term.dirty[i] |= 1;
+			}
+		}
 		pend.n = 0;
 		if (trail)
 			tdirtrows(0, term.row - 1);
