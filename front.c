@@ -2351,10 +2351,50 @@ keepset(const CellGlyphs *s)
 	return SETGLYPH | sets.n++;
 }
 
+/*
+ * A font again, wider: for a glyph that stands for the letters of several
+ * cells. (They are few: لا is nearly the only one.)
+ */
+static struct { XftFont *from, *font; int width; } wides[8];
+static int nwides;
+
+static XftFont *
+xwidefont(XftFont *f, double times)
+{
+	int i, width = lround(times * 64);
+	FcMatrix m = { 1, 0, 0, 1 }, *had;
+	FcPattern *p;
+	XftFont *wide;
+
+	for (i = 0; i < nwides; i++)
+		if (wides[i].from == f && wides[i].width == width)
+			return wides[i].font;
+	if (nwides == LEN(wides) || !(p = FcPatternDuplicate(f->pattern)))
+		return f;
+	if (FcPatternGetMatrix(p, FC_MATRIX, 0, &had) == FcResultMatch)
+		m = *had;
+	m.xx *= width / 64.0;
+	m.xy *= width / 64.0;
+	FcPatternDel(p, FC_MATRIX);
+	FcPatternAddMatrix(p, FC_MATRIX, &m);
+	if (!(wide = XftFontOpenPattern(xw.dpy, p))) {
+		FcPatternDestroy(p);
+		wide = f;
+	}
+	wides[nwides].from = f;
+	wides[nwides].width = width;
+	return wides[nwides++].font = wide;
+}
+
 void
 hbunloadfonts(void)
 {
 	boxunload();
+	while (nwides > 0) {
+		nwides--;
+		if (wides[nwides].font != wides[nwides].from)
+			XftFontClose(xw.dpy, wides[nwides].font);
+	}
 	if (sets.n) {
 		sets.n = sets.nof = 0;
 		memset(sets.setat, 0, sizeof(sets.setat));
@@ -2438,7 +2478,7 @@ hbshaperun(XftGlyphFontSpec *specs, const Rune *runes, const Glyph **cells,
 	unsigned int i, k, ng;
 	FT_UInt space;
 	Rune all[JOINMOST];
-	int join = 0, marks = 0, m, len;
+	int join = 0, marks = 0, shared = 0, m, len, room;
 
 	for (i = 0; i + 1 < (unsigned)n && !join; i++)
 		join = ligchar(runes[i]) && ligchar(runes[i + 1]);
@@ -2474,15 +2514,19 @@ hbshaperun(XftGlyphFontSpec *specs, const Rune *runes, const Glyph **cells,
 	}
 	/* cells joined into the glyph of one before them show nothing */
 	space = charindex(specs[0].font, ' ');
-	for (i = 0; i < (unsigned)n; i++)
+	for (i = 0; i < (unsigned)n; i++) {
 		specs[i].glyph = got[i] ? got[i] : space;
-	if (!marks)
+		shared |= !got[i];
+	}
+	if (!marks && !(shared && dir == HB_DIRECTION_RTL))
 		return;
-	/* a letter and its marks, which are where the font has them from it */
+	/* a letter and its marks, which are where the font has them from it;
+	 * and one glyph for the letters of several cells is as wide as these */
 	pos = hb_buffer_get_glyph_positions(buf, &ng);
 	for (i = 0; i < ng; i = k) {
 		CellGlyphs s = { 0 };
-		double scale = fontscale(specs[0].font);
+		double scale = fontscale(specs[0].font), times = 1;
+		XftFont *font = specs[0].font;
 		long x = 0, base = 0;
 
 		for (k = i; k < ng && info[k].cluster == info[i].cluster; k++) {
@@ -2490,14 +2534,25 @@ hbshaperun(XftGlyphFontSpec *specs, const Rune *runes, const Glyph **cells,
 				base = x + pos[k].x_offset;
 			x += pos[k].x_advance;
 		}
-		if (k - i < 2 || k - i > SETMOST)
+		for (room = 1; dir == HB_DIRECTION_RTL &&
+		     info[i].cluster + room < (unsigned)n &&
+		     !got[info[i].cluster + room]; room++)
+			;
+		if ((k - i < 2 && room < 2) || k - i > SETMOST)
 			continue;
+		if (room > 1 && x > 0)
+			times = room * win.cw / (x * scale / 64);
+		if (times > 1.02)
+			font = xwidefont(font, times);
+		if (font == specs[0].font)
+			times = 1;
 		for (x = 0; s.n < (int)(k - i); s.n++) {
 			hb_glyph_position_t *p = &pos[i + s.n];
 
-			s.g[s.n].font = specs[0].font;
+			s.g[s.n].font = font;
 			s.g[s.n].glyph = info[i + s.n].codepoint;
-			s.g[s.n].dx = lround((x + p->x_offset - base) * scale / 64);
+			s.g[s.n].dx = lround((x + p->x_offset - base) * scale *
+					times / 64) - (room - 1) * win.cw;
 			s.g[s.n].dy = -lround(p->y_offset * scale / 64);
 			x += p->x_advance;
 		}

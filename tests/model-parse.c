@@ -237,6 +237,23 @@ static void pictures(void) {
 	expect("inline PNG uses the picture decoder", cmd && !strcmp(cmd, "Ga=T,f=100,q=2;iVBORw0KGgoAAA=="));
 	expect("file transfers stay off screen", !inlinepng(file, strlen(file)));
 	expect("reject a missing PNG signature", !inlinepng(bad, strlen(bad)));
+	{
+		/* (their first bytes: 4000 x 3000, 3000 x 4000 and 300 x 200) */
+		char wide[] = "iVBORw0KGgoAAAANSUhEUgAAD6AAAAu4CAIAAAA=", high[] = "iVBORw0KGgoAAAANSUhEUgAAC7gAAA+gCAIAAAA=";
+		char small[] = "iVBORw0KGgoAAAANSUhEUgAAASwAAADICAIAAAA=";
+		int w = term.pixw, h = term.pixh;
+		fresh("");
+		term.pixw = 800; term.pixh = 480;
+		expect("a wide photo is as high as the window", !strcmp(picturefit(wide), ",r=23"));
+		expect("a high one too", !strcmp(picturefit(high), ",r=23"));
+		expect("a small one is as it is", !*picturefit(small));
+		put("\033[1;61H");
+		expect("beside text there is less room", !strcmp(picturefit(wide), ",c=20") && !strcmp(picturefit(small), ",c=20"));
+		expect("half a picture has no size", !*picturefit("iVBORw0KGgoAAAANSU"));
+		term.pixw = 0;
+		expect("nor has a window at first", !*picturefit(wide));
+		term.pixw = w; term.pixh = h;
+	}
 	fresh("до");
 	tcreateimgplaceholder(4, 1, 3, 1, 1, NULL);
 	put("\033[1;6Hпосле");

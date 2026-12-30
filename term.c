@@ -5111,6 +5111,58 @@ inlinepng(char *buf, size_t len)
 	return data;
 }
 
+/*
+ * One larger than the window is made to fit in it, whole, with a row left for
+ * what comes after: at its own size only a corner of a photo would be seen.
+ * That is the key to give along with it, or nothing.
+ */
+static const char *
+picturefit(const char *png)
+{
+	static char key[24];
+	char start[33];
+	uchar *head;
+	double w, h, roomw, roomh;
+	int cols = term.col - term.c.x, rows = MAX(term.row - 1, 1);
+
+	*key = 0;
+	snprintf(start, sizeof(start), "%s", png);
+	if (strlen(start) < 32 || term.pixw < 1 || term.pixh < 1)
+		return key;
+	/* its first 24 bytes, of which the last 8 are how large it is */
+	head = (uchar *)base64dec(start);
+	w = head[16] * 16777216.0 + (head[17] << 16 | head[18] << 8 | head[19]);
+	h = head[20] * 16777216.0 + (head[21] << 16 | head[22] << 8 | head[23]);
+	free(head);
+	roomw = (double)term.pixw / term.col * cols;
+	roomh = (double)term.pixh / term.row * rows;
+	if (w > roomw && w * roomh >= h * roomw)
+		snprintf(key, sizeof(key), ",c=%d", cols);
+	else if (h > roomh)
+		snprintf(key, sizeof(key), ",r=%d", rows);
+	return key;
+}
+
+/* a picture that OSC 1337 brought, as inlinepng() has made it */
+static void
+inlinepicture(char *cmd, size_t len)
+{
+	char *data = strchr(cmd, ';') + 1, *fitted;
+	const char *key = picturefit(data);
+	size_t n;
+
+	if (!*key) {
+		picture(cmd, len);
+		return;
+	}
+	fitted = xmalloc(len + strlen(key) + 1);
+	n = snprintf(fitted, len + strlen(key) + 1, "%.*s%s;",
+			(int)(data - 1 - cmd), cmd, key);
+	memcpy(fitted + n, data, len - (data - cmd) + 1);
+	picture(fitted, len + strlen(key));
+	free(fitted);
+}
+
 void
 strhandle(void)
 {
@@ -5128,7 +5180,7 @@ strhandle(void)
 	    !memcmp(strescseq.buf, "1337;File=", 10)) {
 		p = inlinepng(strescseq.buf, strescseq.len);
 		if (p)
-			picture(p, strescseq.len - (p - strescseq.buf));
+			inlinepicture(p, strescseq.len - (p - strescseq.buf));
 		return;
 	}
 	strparse();
