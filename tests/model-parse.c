@@ -230,6 +230,17 @@ static void copying(void) {
 }
 
 static void pictures(void) {
+	char png[] = "1337;File=name=eA==;inline=1:iVBORw0KGgoAAA==";
+	char file[] = "1337;File=inline=0:iVBORw0KGgoAAA==";
+	char bad[] = "1337;File=inline=1:broken";
+	char *cmd = inlinepng(png, strlen(png));
+	expect("inline PNG uses the picture decoder", cmd && !strcmp(cmd, "Ga=T,f=100,q=2;iVBORw0KGgoAAA=="));
+	expect("file transfers stay off screen", !inlinepng(file, strlen(file)));
+	expect("reject a missing PNG signature", !inlinepng(bad, strlen(bad)));
+	fresh("до");
+	tcreateimgplaceholder(4, 1, 3, 1, 1, NULL);
+	put("\033[1;6Hпосле");
+	expect("no image codes in copied text", copies(0, 0, 9, 0, SEL_REGULAR, "до после"));
 	fresh("");
 	coveredimage = 0;
 	tcreateimgplaceholder(5, 1, 10, 3, 1, NULL);

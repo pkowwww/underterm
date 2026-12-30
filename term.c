@@ -1227,7 +1227,7 @@ getsel(void)
 	/* append every set & selected glyph to the selection */
 	for (y = sel.nb.y; y <= sel.ne.y; y++) {
 		/* room for a full row, its end and that of the text */
-		used = ptr - str;
+		used = str ? ptr - str : 0;
 		if (size - used < most) {
 			size = MAX(2 * size, used + most);
 			str = xrealloc(str, size);
@@ -1253,18 +1253,23 @@ getsel(void)
 		while (!wrapped && last >= gp && last->u == ' ')
 			--last;
 
+		char *start = ptr;
+		int image = 0;
 		for ( ; gp <= last; ++gp) {
 			if (gp->mode & (ATTR_WDUMMY | ATTR_WPAD))
 				continue;
-
 			if (gp->mode & ATTR_IMAGE) {
-				// TODO: Copy diacritics as well
-				ptr += utf8encode(IMAGE_PLACEHOLDER_CHAR, ptr);
+				image = 1;
 				continue;
 			}
-
+			/* keep words on either side of a picture apart */
+			if (image && ptr > start && ptr[-1] != ' ' && gp->u != ' ')
+				*ptr++ = ' ';
+			image = 0;
 			ptr += cellencode(gp->u, ptr);
 		}
+		if (image && ptr == start)
+			continue;
 
 		/*
 		 * Copy and pasting of line endings is inconsistent
@@ -5051,6 +5056,61 @@ osc_color_response(int num, int index, int is_osc4)
 	}
 }
 
+static void
+picture(char *buf, size_t len)
+{
+	if (!gr_parse_command(buf, len))
+		return;
+	GraphicsCommandResult *res = &graphics_command_result;
+	if (res->create_placeholder &&
+	    res->placeholder.under) {
+		tcreateunderplaceholder(
+			res->placeholder.image_id,
+			res->placeholder.placement_id,
+			res->placeholder.columns,
+			res->placeholder.rows,
+			res->placeholder.do_not_move_cursor);
+	} else if (res->create_placeholder) {
+		tcreateimgplaceholder(
+			res->placeholder.image_id,
+			res->placeholder.placement_id,
+			res->placeholder.columns,
+			res->placeholder.rows,
+			res->placeholder.do_not_move_cursor,
+			res->placeholder.text_underneath);
+	}
+	if (res->response[0])
+		ttywrite(res->response, strlen(res->response),
+			 0);
+	if (res->redraw)
+		tfulldirt();
+}
+
+/* OSC 1337 and kitty carry the same base64 PNG after different headers */
+static char *
+inlinepng(char *buf, size_t len)
+{
+	static const char header[] = "Ga=T,f=100,q=2;";
+	char *data, *field, *next;
+	int show = 0;
+
+	if (len < 19 || len > 32 * 1024 * 1024)
+		return NULL;
+	data = memchr(buf + 10, ':', MIN(len - 10, 4096));
+	if (!data || strncmp(data + 1, "iVBORw0KGgo", 11))
+		return NULL;
+	*data++ = 0;
+	for (field = strtok_r(buf + 10, ";", &next); field;
+	     field = strtok_r(NULL, ";", &next))
+		if (!strncmp(field, "inline=", 7))
+			show = !strcmp(field, "inline=1");
+	if (!show || (size_t)(data - buf) < sizeof(header) - 1)
+		return NULL;
+	data -= sizeof(header) - 1;
+	memcpy(data, header, sizeof(header) - 1);
+	return data;
+}
+
 void
 strhandle(void)
 {
@@ -5063,6 +5123,14 @@ strhandle(void)
 	};
 
 	term.esc &= ~(ESC_STR_END|ESC_STR);
+	strescseq.buf[strescseq.len] = 0;
+	if (strescseq.type == ']' && strescseq.len >= 10 &&
+	    !memcmp(strescseq.buf, "1337;File=", 10)) {
+		p = inlinepng(strescseq.buf, strescseq.len);
+		if (p)
+			picture(p, strescseq.len - (p - strescseq.buf));
+		return;
+	}
 	strparse();
 	par = (narg = strescseq.narg) ? atoi(strescseq.args[0]) : 0;
 
@@ -5114,7 +5182,7 @@ strhandle(void)
 			}
 			return;
 #if defined(WAYLAND) && !defined(__ANDROID__)
-		case 1337: /* iTerm2's: of those only the picture behind the text */
+		case 1337:
 			if (narg > 1 && !strncmp(strescseq.args[1],
 					"SetBackgroundImageFile=", 23)) {
 				dec = base64dec(strescseq.args[1] + 23);
@@ -5184,33 +5252,8 @@ strhandle(void)
 	case 'k': /* old title set compatibility */
 		xsettitle(strescseq.args[0]);
 		return;
-	case '_': /* APC -- Application Program Command */
-		if (gr_parse_command(strescseq.buf, strescseq.len)) {
-			GraphicsCommandResult *res = &graphics_command_result;
-			if (res->create_placeholder &&
-			    res->placeholder.under) {
-				tcreateunderplaceholder(
-					res->placeholder.image_id,
-					res->placeholder.placement_id,
-					res->placeholder.columns,
-					res->placeholder.rows,
-					res->placeholder.do_not_move_cursor);
-			} else if (res->create_placeholder) {
-				tcreateimgplaceholder(
-					res->placeholder.image_id,
-					res->placeholder.placement_id,
-					res->placeholder.columns,
-					res->placeholder.rows,
-					res->placeholder.do_not_move_cursor,
-					res->placeholder.text_underneath);
-			}
-			if (res->response[0])
-				ttywrite(res->response, strlen(res->response),
-					 0);
-			if (res->redraw)
-				tfulldirt();
-			return;
-		}
+	case '_': /* APC */
+		picture(strescseq.buf, strescseq.len);
 		return;
 	case 'P': /* DCS -- Device Control String */
 	case '^': /* PM -- Privacy Message */

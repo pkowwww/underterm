@@ -19,7 +19,7 @@ copyorint(const Arg *dummy)
 	char *sel = getsel();
 
 	if (sel != NULL && *sel != '\0') {
-		free(sel);
+		setsel(sel, CurrentTime);
 		clipcopy(NULL);
 		selclear();
 	} else {
@@ -695,16 +695,22 @@ copysel(int snap, int clicks)
 {
 	char *s = getsel(), *p;
 	Rune r;
-	size_t l;
+	size_t l, left;
 	int word = 0, any = 0;
 
-	if (!s)
+	if (!s || !*s) {
+		free(s);
 		return;
-	for (p = s; *p && (l = utf8decode(p, &r, strlen(p))); p += l) {
+	}
+	left = strlen(s);
+	for (p = s; snap && left && (l = utf8decode(p, &r, left)); p += l) {
+		left -= l;
 		any |= r != ' ' && r != '\n';
 		word |= r < 0x80 ? isalnum(r) != 0 :
 		        r > 0xbf && !BETWEEN(r, 0x2000, 0x2bff) &&
 		        !BETWEEN(r, 0xe000, 0xf8ff) && r < 0xf0000;
+		if (clicks ? word : any)
+			break;
 	}
 	free(s);
 	if (copyonselect && (!snap || (clicks ? word : any)))

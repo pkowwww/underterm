@@ -94,6 +94,7 @@ clean:
 
 # installs the programs that were built
 install:
+	install -D -m 755 underterm-img $(DESTDIR)$(PREFIX)/bin/underterm-img
 	mkdir -p $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(MANPREFIX)/man1
 	for p in underterm underterm-x11; do \
 		[ ! -f $$p ] || install -m 755 $$p $(DESTDIR)$(PREFIX)/bin/$$p; \
@@ -106,6 +107,7 @@ install:
 	tic -sx $${TERMINFO:+-o "$$TERMINFO"} underterm.info
 
 uninstall:
+	rm -f $(DESTDIR)$(PREFIX)/bin/underterm-img
 	rm -f $(DESTDIR)$(PREFIX)/bin/underterm $(DESTDIR)$(PREFIX)/bin/underterm-x11
 	rm -f $(DESTDIR)$(PREFIX)/share/underterm/config
 	rm -f $(DESTDIR)$(PREFIX)/share/applications/underterm.desktop

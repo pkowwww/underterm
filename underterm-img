@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if (( $# != 1 )); then
+    echo "usage: underterm-img image" >&2
+    exit 2
+fi
+
+# finish decoding before opening the escape sequence
+image=$(ffmpeg -nostdin -v error -protocol_whitelist pipe -i pipe:0 -frames:v 1 -c:v png -f image2pipe - < "$1" | base64 -w0 | head -c 33554401)
+if [[ -z $image || ${#image} -gt 33554400 ]]; then
+    echo "underterm-img: empty image or PNG larger than 24 MiB" >&2
+    exit 1
+fi
+printf '\033]1337;File=inline=1:%s\a\r\n' "$image"
