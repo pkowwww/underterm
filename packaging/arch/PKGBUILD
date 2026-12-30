@@ -1,7 +1,7 @@
 # Maintainer: tarilka0gg <216761460+tarilka0gg@users.noreply.github.com>
 # makepkg -si in this folder builds and installs underterm.
 pkgname=underterm
-pkgver=1.9.0
+pkgver=1.10.0
 pkgrel=1
 pkgdesc='A fast, light terminal for Wayland and X11, drawn on the CPU'
 arch=(x86_64 aarch64)
@@ -10,7 +10,8 @@ license=(MIT)
 depends=(glibc wayland libxkbcommon pixman fontconfig freetype2 harfbuzz libpng zlib
          libx11 libxext libxft libxrender libxcb imlib2)
 makedepends=(git wayland-protocols ncurses)
-optdepends=('xdg-utils: open links with Ctrl+click')
+optdepends=('xdg-utils: open links with Ctrl+click'
+            'ffmpeg: show pictures with underterm-img')
 source=("git+$url.git#tag=v$pkgver")
 sha256sums=(SKIP)
 
