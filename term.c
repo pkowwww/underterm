@@ -482,6 +482,9 @@ static STREscape strescseq;
 static int iofd = 1;
 static int cmdfd;
 static int tty_open;
+#ifdef __linux__
+static int tty_ep = -1;
+#endif
 static int cmdnb; /* cmdfd does not block */
 static int softtop, softbot = -1; /* rows tsoftdirt marked, still marked */
 static pid_t pid;
@@ -1485,13 +1488,12 @@ static void
 ttyregister(int fd)
 {
 #ifdef __linux__
-	static int ep = -1;
 	struct epoll_event e = { .events = EPOLLIN };
 
-	if (ep < 0)
-		ep = epoll_create1(EPOLL_CLOEXEC);
-	if (ep >= 0)
-		epoll_ctl(ep, EPOLL_CTL_ADD, fd, &e);
+	if (tty_ep < 0)
+		tty_ep = epoll_create1(EPOLL_CLOEXEC);
+	if (tty_ep >= 0)
+		epoll_ctl(tty_ep, EPOLL_CTL_ADD, fd, &e);
 #else
 	(void)fd;
 #endif
@@ -1885,9 +1887,13 @@ ttyread(void)
 			uttygone();
 			return 0;
 #else
+			if (inserver())
+				break; /* the scheduler has the child's status */
 			term_end(0);
 #endif
 		}
+		if (ret < 0 && errno == EIO && inserver())
+			break; /* the shell has gone; wait for its status */
 		if (ret < 0)
 			die("couldn't read from shell: %s\n", strerror(errno));
 
@@ -8000,6 +8006,12 @@ term_server_shutdown(void)
 			close(cmdfd);
 		tty_open = 0;
 	}
+#ifdef __linux__
+	if (tty_ep >= 0) {
+		close(tty_ep);
+		tty_ep = -1;
+	}
+#endif
 	if (iofd > 2)
 		close(iofd);
 	iofd = 1;
