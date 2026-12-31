@@ -451,6 +451,7 @@ server_pselect(int nfds, fd_set *rfd, fd_set *wfd, const struct timespec *tv)
 typedef struct Conn Conn;
 struct Conn {
 	int fd;
+	int eof;
 	unsigned char *buf;
 	size_t len, cap;
 	Conn *next;
@@ -588,10 +589,13 @@ start_client(Conn *c)
 	char **argv, **env, *cwd;
 	Term *t;
 	int done = parse_request(c, &argc, &argv, &cwd, &env, &envc, &flags);
-	int fd = c->fd;
+	int fd = c->fd, eof;
 
-	if (done == 0)
+	if (done == 0) {
+		if (c->eof)
+			conn_close(c);
 		return;
+	}
 	if (done < 0) {
 		conn_close(c);
 		return;
@@ -609,9 +613,10 @@ start_client(Conn *c)
 		conn_close(c);
 		return;
 	}
+	eof = c->eof;
 	c->fd = -1;
 	conn_close(c);
-	if (flags & UTERM_IPC_NOWAIT) {
+	if ((flags & UTERM_IPC_NOWAIT) || eof) {
 		close(fd);
 	} else {
 		t->client_fd = fd;
@@ -646,8 +651,8 @@ handle_conn(Conn *c)
 			continue;
 		}
 		if (n == 0) {
-			conn_close(c);
-			return;
+			c->eof = 1;
+			break;
 		}
 		if (errno == EINTR)
 			continue;
@@ -768,7 +773,7 @@ server_loop(void)
 	for (;;) {
 		Term *t, *run;
 		Conn *c;
-		int i, n, timeout_ms;
+		int i, n;
 		struct timespec tmo, now, *tmop = NULL;
 		int have_deadline = 0, have_run = 0;
 		struct timespec deadline = { 0, 0 };
@@ -928,7 +933,6 @@ server_loop(void)
 		if (run)
 			goto current_again;
 	}
-	(void)timeout_ms;
 	return 0;
 }
 
@@ -1033,6 +1037,7 @@ server_main(const char *path)
 	sa.sa_flags = SA_RESTART;
 	sigaction(SIGCHLD, &sa, NULL);
 	signal(SIGPIPE, SIG_IGN);
+	signal(SIGUSR1, SIG_IGN);
 
 	server_active = 1;
 	server_loop();

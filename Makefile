@@ -21,7 +21,7 @@ XHDR = $(HDR) $(FRONT) upgrade.h upgrade.inc settings.h kittyconf.h settle.h bid
 
 # both programs; `make wayland` or `make x11` for one
 all: wayland x11
-wayland: underterm
+wayland: underterm undertermclient
 x11: underterm-x11
 
 config.h:
@@ -63,8 +63,15 @@ wlobj/cursor-shape-v1.o wlobj/tablet-v2.o wlobj/text-input-unstable-v3.o \
 wlobj/linux-dmabuf-v1.o wlobj/ext-background-effect-v1.o: wlobj/protocols.stamp
 	$(CC) $(WLCFLAGS) -c $(@:.o=.c) -o $@
 
-underterm: $(WLOBJ)
-	$(CC) -o $@ $(WLOBJ) $(WLLIBS)
+wlobj/server.o: server.c server.h ipc.h config.mk
+	mkdir -p wlobj
+	$(CC) $(WLCFLAGS) -c server.c -o $@
+
+underterm: $(WLOBJ) wlobj/server.o underterm.ld
+	$(CC) -o $@ $(WLOBJ) wlobj/server.o -Wl,-T,underterm.ld $(WLLIBS)
+
+undertermclient: undertermclient.c ipc.h config.mk
+	$(CC) $(CFLAGS) -O2 -I. $(STCPPFLAGS) $(CPPFLAGS) -o $@ undertermclient.c $(LDFLAGS)
 
 # X11
 xobj/term.o: term.c $(HDR) config.mk
@@ -90,13 +97,13 @@ check:
 	sh tests/run.sh
 
 clean:
-	rm -rf wlobj xobj underterm underterm-x11 upgrade.inc
+	rm -rf wlobj xobj underterm underterm-x11 undertermclient upgrade.inc
 
 # installs the programs that were built
 install:
 	install -D -m 755 underterm-img $(DESTDIR)$(PREFIX)/bin/underterm-img
 	mkdir -p $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(MANPREFIX)/man1
-	for p in underterm underterm-x11; do \
+	for p in underterm underterm-x11 undertermclient; do \
 		[ ! -f $$p ] || install -m 755 $$p $(DESTDIR)$(PREFIX)/bin/$$p; \
 	done
 	sed "s/VERSION/$(VERSION)/g; s:PREFIX:$(PREFIX):g" < underterm.1 > $(DESTDIR)$(MANPREFIX)/man1/underterm.1
@@ -109,6 +116,7 @@ install:
 uninstall:
 	rm -f $(DESTDIR)$(PREFIX)/bin/underterm-img
 	rm -f $(DESTDIR)$(PREFIX)/bin/underterm $(DESTDIR)$(PREFIX)/bin/underterm-x11
+	rm -f $(DESTDIR)$(PREFIX)/bin/undertermclient
 	rm -f $(DESTDIR)$(PREFIX)/share/underterm/config
 	rm -f $(DESTDIR)$(PREFIX)/share/applications/underterm.desktop
 	rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/underterm.svg

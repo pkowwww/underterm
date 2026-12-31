@@ -2115,7 +2115,8 @@ xhints(void)
 void
 xsetenv(void)
 {
-	unsetenv("WINDOWID");
+	if (!server_active)
+		unsetenv("WINDOWID");
 }
 
 void
@@ -2953,6 +2954,8 @@ tlclose(void *data, struct xdg_toplevel *t)
 {
 	if (xw.ttyup)
 		ttyhangup();
+	if (server_active)
+		server_term_exit(0);
 	gr_deinit();
 	exit(0);
 }
@@ -3087,8 +3090,11 @@ wx11(void)
 {
 	char path[PATH_MAX];
 	struct stat own, other;
-	ssize_t n = readlink("/proc/self/exe", path, sizeof(path) - sizeof("-x11"));
+	ssize_t n;
 
+	if (server_active)
+		return;
+	n = readlink("/proc/self/exe", path, sizeof(path) - sizeof("-x11"));
 	if (!getenv("DISPLAY") || n < 1 || n >= (ssize_t)(sizeof(path) - sizeof("-x11")))
 		return;
 	path[n] = '\0';
@@ -3228,7 +3234,8 @@ xinit(int cols, int rows)
 	gr_init(xw.dpy, xw.vis, xw.cmap);
 	if (hoton)
 		gr_load();
-	hotlisten();
+	if (!server_active)
+		hotlisten();
 }
 
 void
@@ -3317,7 +3324,9 @@ run(void)
 			tv = &seltv;
 		}
 
-		if ((n = pselect(maxfd+1, &rfd, &wset, NULL, tv, NULL)) < 0) {
+		if ((n = (server_active ?
+		    server_pselect(maxfd+1, &rfd, &wset, tv) :
+		    pselect(maxfd+1, &rfd, &wset, NULL, tv, NULL))) < 0) {
 			wl_display_cancel_read(xw.dpy);
 			if (errno == EINTR)
 				continue;
@@ -3438,18 +3447,105 @@ run(void)
 	}
 }
 
-int
-main(int argc, char *argv[])
+void
+term_server_cleanup(void)
 {
-	/* the name in process lists: short, so it is not cut off */
-	prctl(PR_SET_NAME, "undtrm");
+	int i;
+
+	if (xw.cursortheme) {
+		wl_cursor_theme_destroy(xw.cursortheme);
+		xw.cursortheme = NULL;
+	}
+	if (xw.cstate) {
+		xkb_compose_state_unref(xw.cstate);
+		xw.cstate = NULL;
+	}
+	if (xw.ctable) {
+		xkb_compose_table_unref(xw.ctable);
+		xw.ctable = NULL;
+	}
+	if (xw.xstate) {
+		xkb_state_unref(xw.xstate);
+		xw.xstate = NULL;
+	}
+	if (xw.keymap) {
+		xkb_keymap_unref(xw.keymap);
+		xw.keymap = NULL;
+	}
+	if (xw.xkb) {
+		xkb_context_unref(xw.xkb);
+		xw.xkb = NULL;
+	}
+	if (stylepattern && xw.dpy)
+		xunloadfonts();
+	if (xw.dpy) {
+		for (i = 0; i < (int)LEN(xw.bufs); i++)
+			wbuffree(&xw.bufs[i]);
+		for (i = 0; i < (int)LEN(xw.mem); i++)
+			wmemfree(&xw.mem[i]);
+		lbufexpire(1e300);
+		if (wall.buf) {
+			wl_buffer_destroy(wall.buf);
+			wall.buf = NULL;
+		}
+		if (xw.dot) {
+			wl_buffer_destroy(xw.dot);
+			xw.dot = NULL;
+		}
+		if (xw.gave) {
+			wl_buffer_destroy(xw.gave);
+			xw.gave = NULL;
+		}
+	}
+	gr_deinit();
+	if (xw.dpy) {
+		wl_display_disconnect(xw.dpy);
+		xw.dpy = NULL;
+	}
+	if (xw.repfd > 2)
+		close(xw.repfd);
+	xw.repfd = 0;
+	if (userwatch >= 0) {
+		close(userwatch);
+		userwatch = -1;
+	}
+	free(xw.specbuf);
+	xw.specbuf = NULL;
+	free(xw.dmg);
+	xw.dmg = NULL;
+	free(xw.same);
+	xw.same = NULL;
+	free(xw.unseen);
+	xw.unseen = NULL;
+	free(xw.preedit);
+	xw.preedit = NULL;
+	free(xw.nextpreedit);
+	xw.nextpreedit = NULL;
+	free(xw.nextcommit);
+	xw.nextcommit = NULL;
+	free(wall.asked);
+	wall.asked = NULL;
+	free(wall.shown);
+	wall.shown = NULL;
+	free(xsel.clipboard);
+	xsel.clipboard = NULL;
+	free(xsel.primary);
+	xsel.primary = NULL;
+	term_server_shutdown();
+}
+
+int
+underterm_term_main(int argc, char *argv[])
+{
 	hotargv = argv;
 	argv0 = argv[0];
-	if (argc == 2 && !strcmp(argv[1], "--update"))
-		return hotupdate();
-	if (argc == 2 && !strcmp(argv[1], "--upgrade"))
-		return upgrade();
-	hotstart();
+	if (!server_active) {
+		if (argc == 2 && !strcmp(argv[1], "--update"))
+			return hotupdate();
+		if (argc == 2 && !strcmp(argv[1], "--upgrade"))
+			return upgrade();
+		hotstart();
+	}
 	xw.l = xw.t = 0;
 	xw.isfixed = False;
 
@@ -3506,8 +3602,12 @@ run:
 	setlocale(LC_CTYPE, "");
 	loaduserconfig();
 	xsetcursor(0);
-	if (usershell)
-		setenv("SHELL", usershell, 1);
+	if (usershell) {
+		if (server_active)
+			term_shell = usershell;
+		else
+			setenv("SHELL", usershell, 1);
+	}
 	if (opt_geom)
 		sscanf(opt_geom, "%ux%u", &cols, &rows);
 	cols = MAX(cols, 1);
@@ -3520,4 +3620,16 @@ run:
 	run();
 
 	return 0;
+}
+
+int
+main(int argc, char *argv[])
+{
+	/* the name in process lists: short, so it is not cut off */
+	prctl(PR_SET_NAME, "undtrm");
+	if (argc == 2 && !strcmp(argv[1], "--server"))
+		return server_main(NULL);
+	if (argc == 2 && !strncmp(argv[1], "--server=", 9))
+		return server_main(argv[1] + 9);
+	return underterm_term_main(argc, argv);
 }

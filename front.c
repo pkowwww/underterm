@@ -1685,6 +1685,8 @@ xopenurl(const char *url)
 				dup2(fd, 1);
 				dup2(fd, 2);
 			}
+			signal(SIGPIPE, SIG_DFL);
+			signal(SIGUSR1, SIG_DFL);
 			execlp(linkopen, linkopen, url, (char *)NULL);
 			_exit(127);
 		}

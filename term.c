@@ -481,6 +481,7 @@ static CSIEscape csiescseq;
 static STREscape strescseq;
 static int iofd = 1;
 static int cmdfd;
+static int tty_open;
 static int cmdnb; /* cmdfd does not block */
 static int softtop, softbot = -1; /* rows tsoftdirt marked, still marked */
 static pid_t pid;
@@ -1519,6 +1520,7 @@ ttynew(const char *line, char *cmd, const char *out, char **args)
 		dup2(cmdfd, 0);
 		stty(args);
 		cmdnb = fcntl(cmdfd, F_SETFL, fcntl(cmdfd, F_GETFL) | O_NONBLOCK) == 0;
+		tty_open = 1;
 		return cmdfd;
 	}
 
@@ -1585,6 +1587,7 @@ ttynew(const char *line, char *cmd, const char *out, char **args)
 #endif
 		close(s);
 		cmdfd = m;
+		tty_open = 1;
 		/* reads of it return at once when nothing has come (ttyread) */
 		if (fcntl(m, F_SETFL, fcntl(m, F_GETFL) | O_NONBLOCK) == 0)
 			cmdnb = 1;
@@ -7984,6 +7987,82 @@ tsized(int col, int row)
 {
 	return term.col == col && term.row == row;
 }
+
+#ifdef WAYLAND
+/* A terminal is done: let go of what belongs to its context. */
+void
+term_server_shutdown(void)
+{
+	int i, b;
+
+	if (tty_open) {
+		if (cmdfd > 2)
+			close(cmdfd);
+		tty_open = 0;
+	}
+	if (iofd > 2)
+		close(iofd);
+	iofd = 1;
+	if (term.line) {
+		for (i = 0; i < term.row; i++)
+			free(term.line[i]);
+		free(term.line);
+		term.line = NULL;
+	}
+	if (term.alt) {
+		for (i = 0; i < term.row; i++)
+			free(term.alt[i]);
+		free(term.alt);
+		term.alt = NULL;
+	}
+	if (term.shown) {
+		for (i = 0; i < term.row; i++)
+			free(term.shown[i]);
+		free(term.shown);
+		term.shown = NULL;
+	}
+	free(term.under);
+	free(term.altunder);
+	free(term.underrows);
+	free(term.dirty);
+	free(term.shownok);
+	free(term.shownext);
+	free(term.used);
+	free(term.altused);
+	free(term.tailok);
+	free(term.alttailok);
+	free(term.tabs);
+	term.under = term.altunder = NULL;
+	term.underrows = NULL;
+	term.dirty = NULL;
+	term.shownok = term.shownext = NULL;
+	term.used = term.altused = NULL;
+	term.tailok = term.alttailok = NULL;
+	term.tabs = NULL;
+	if (term.hist) {
+		b = HBLOCKS;
+		for (i = 0; i < b; i++)
+			hfree(&term.hist[i]);
+		free(term.hist);
+		term.hist = NULL;
+	}
+	hfree(&hspare);
+	partsfree();
+	sdocfree();
+	free(noimages);
+	noimages = NULL;
+	free(joins.j);
+	free(joins.at);
+	joins.j = NULL;
+	joins.at = NULL;
+	joins.n = joins.cap = joins.slots = 0;
+	free(strescseq.buf);
+	strescseq.buf = NULL;
+	strescseq.siz = strescseq.len = 0;
+	free(ttyq.s);
+	memset(&ttyq, 0, sizeof(ttyq));
+}
+#endif
 
 /* The program inside is that of before: its tty, as ttynew gives it. */
 int
