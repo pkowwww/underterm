@@ -8,4 +8,5 @@ static void kpress(KeySym, uint, char *, int);
 
 #include "../wl-port/shim.c"
 #include "../front.c"
+#include "../menu.c"
 #include "code.c"

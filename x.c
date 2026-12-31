@@ -81,6 +81,7 @@ static void (*handler[LASTEvent])(XEvent *) = {
 };
 
 #include "front.c"
+#include "menu.c"
 #include "upgrade.h"
 
 void
@@ -855,6 +856,113 @@ xximspot(int x, int y)
 	XSetICValues(xw.ime.xic, XNPreeditAttributes, xw.ime.spotlist, NULL);
 }
 
+/* ---- the menu ---- */
+
+static Window menuwin; /* one that the window manager leaves alone */
+
+static void
+menumeasure(void)
+{
+	menu.w = 14 * win.cw;
+	menu.ih = win.ch * 3 / 2;
+	menu.pad = MAX(win.ch / 4, 2);
+}
+
+static int
+menuwhere(int *x, int *y)
+{
+	Window root, child;
+	int rx, ry;
+	uint mask;
+
+	return XQueryPointer(xw.dpy, xw.win, &root, &child, &rx, &ry, x, y, &mask) &&
+	       BETWEEN(*x, 0, win.w - 1) && BETWEEN(*y, 0, win.h - 1);
+}
+
+/* The colour of the text over that of the background, by f of 255. */
+static void
+menucolor(Color *c, int f)
+{
+	const XRenderColor *a = &dc.col[IS_SET(MODE_REVERSE) ? defaultbg : defaultfg].color;
+	const XRenderColor *b = &dc.col[IS_SET(MODE_REVERSE) ? defaultfg : defaultbg].color;
+	XRenderColor m = {
+		(a->red * f + b->red * (255 - f)) / 255,
+		(a->green * f + b->green * (255 - f)) / 255,
+		(a->blue * f + b->blue * (255 - f)) / 255, 0xffff };
+
+	if (!XftColorAllocValue(xw.dpy, xw.vis, xw.cmap, &m, c))
+		*c = dc.col[f > 128 ? defaultfg : defaultbg];
+}
+
+/* As the background of its window: the server draws that when it is seen. */
+static void
+menupaint(void)
+{
+	enum { BACK, LINE, LIT, EDGE, DIM, TEXT };
+	static const int part[] = { 22, 50, 55, 80, 95, 235 };
+	Color c[LEN(part)];
+	int i;
+	Pixmap p = XCreatePixmap(xw.dpy, menuwin, menu.w, menu.h, DefaultDepth(xw.dpy, xw.scr));
+	XftDraw *d = XftDrawCreate(xw.dpy, p, xw.vis, xw.cmap);
+
+	for (i = 0; i < (int)LEN(part); i++)
+		menucolor(&c[i], part[i]);
+	XftDrawRect(d, &c[EDGE], 0, 0, menu.w, menu.h);
+	XftDrawRect(d, &c[BACK], 1, 1, menu.w - 2, menu.h - 2);
+	XftDrawRect(d, &c[LINE], 1, menutop(MENU_SEARCH) - menu.pad, menu.w - 2, 1);
+	for (i = 0; i < MENU_N; i++) {
+		if (i == menu.hot)
+			XftDrawRect(d, &c[LIT], 1, menutop(i), menu.w - 2, menu.ih);
+		XftDrawStringUtf8(d, &c[menuenabled(i) ? TEXT : DIM], dc.font.match,
+				win.cw * 3 / 2,
+				menutop(i) + (menu.ih - win.ch) / 2 + dc.font.ascent,
+				(const FcChar8 *)menulabel[i], strlen(menulabel[i]));
+	}
+	XSetWindowBackgroundPixmap(xw.dpy, menuwin, p);
+	XClearWindow(xw.dpy, menuwin);
+	for (i = 0; i < (int)LEN(part); i++)
+		XftColorFree(xw.dpy, xw.vis, xw.cmap, &c[i]);
+	XftDrawDestroy(d);
+	XFreePixmap(xw.dpy, p);
+}
+
+/* The pointer and the keys are ours while it is open, also over other windows
+ * (and where the keys go to the window under the pointer: that is the menu's). */
+static int
+menushow(void)
+{
+	XSetWindowAttributes a = { .override_redirect = True, .colormap = xw.cmap,
+		.border_pixel = 0, .save_under = True };
+	Window root = XRootWindow(xw.dpy, xw.scr), child;
+	Cursor arrow;
+	int x, y, ok;
+
+	XTranslateCoordinates(xw.dpy, xw.win, root, menu.x, menu.y, &x, &y, &child);
+	menuwin = XCreateWindow(xw.dpy, root, x, y, menu.w, menu.h, 0,
+			DefaultDepth(xw.dpy, xw.scr), InputOutput, xw.vis,
+			CWOverrideRedirect | CWColormap | CWBorderPixel | CWSaveUnder, &a);
+	menupaint();
+	XMapRaised(xw.dpy, menuwin);
+	arrow = XCreateFontCursor(xw.dpy, XC_left_ptr);
+	ok = XGrabPointer(xw.dpy, xw.win, False,
+			ButtonPressMask | ButtonReleaseMask | PointerMotionMask,
+			GrabModeAsync, GrabModeAsync, None, arrow, CurrentTime) == GrabSuccess;
+	XFreeCursor(xw.dpy, arrow);
+	if (ok)
+		XGrabKeyboard(xw.dpy, xw.win, False, GrabModeAsync, GrabModeAsync, CurrentTime);
+	else
+		XDestroyWindow(xw.dpy, menuwin);
+	return ok;
+}
+
+static void
+menugone(void)
+{
+	XUngrabPointer(xw.dpy, CurrentTime);
+	XUngrabKeyboard(xw.dpy, CurrentTime);
+	XDestroyWindow(xw.dpy, menuwin);
+}
+
 void
 expose(XEvent *ev)
 {
@@ -920,6 +1028,9 @@ focus(XEvent *ev)
 		if (IS_SET(MODE_FOCUS))
 			ttywrite("\033[I", 3, 0);
 	} else {
+		menuhide();
+		if (e->mode != NotifyUngrab) /* (what the menu had) */
+			menu.key = 0;
 		if (xw.ime.xic)
 			XUnsetICFocus(xw.ime.xic);
 		win.mode &= ~MODE_FOCUSED;
@@ -941,7 +1052,7 @@ kpress(XEvent *ev)
 	int find, g, i;
 
 	clock_gettime(CLOCK_MONOTONIC, &keyat);
-	if (IS_SET(MODE_KBDLOCK))
+	if (IS_SET(MODE_KBDLOCK) || e->keycode == menu.key)
 		return;
 
 	if (xw.ime.xic) {
@@ -951,6 +1062,8 @@ kpress(XEvent *ev)
 	} else {
 		len = XLookupString(e, buf, sizeof buf, &ksym, NULL);
 	}
+	if (menukey(ksym, e->keycode))
+		return;
 	if ((find = searchkey(ksym, e->state, buf, len)) == 1)
 		return;
 	if (barkey(ksym, e->state))
@@ -1016,7 +1129,11 @@ krelease(XEvent *ev)
 
 	if (e->keycode == heldkey)
 		heldkey = 0;
-	if (!(tkbdflags() & 2) || IS_SET(MODE_KBDLOCK) || tfinding())
+	if (e->keycode == menu.key) {
+		menu.key = 0;
+		return;
+	}
+	if (!(tkbdflags() & 2) || IS_SET(MODE_KBDLOCK) || tfinding() || menu.open)
 		return;
 	len = XLookupString(e, buf, sizeof buf, &ksym, NULL);
 	kittykey(ksym, XkbKeycodeToKeysym(xw.dpy, e->keycode, g, 0),
@@ -1078,6 +1195,7 @@ xuserfiles(void)
 
 	if (!what)
 		return;
+	menuhide();
 	what = reloaduserfiles(what);
 	if (what & 2) {
 		padx = padx0;

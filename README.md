@@ -231,6 +231,7 @@ key = ctrl+shift+k clear-scrollback
 key = ctrl+shift+enter send make\r
 key = ctrl+v none
 mouse = back paste
+mouse = right menu
 ```
 
 | Settings | |
@@ -296,6 +297,7 @@ The Wayland program keeps which fonts it was given in `~/.cache/underterm/fonts`
 | Ctrl+Shift+F | searches the scrollback: Enter or Up older, Shift+Enter or Down newer, Ctrl+C copies what was found, Escape ends |
 | Ctrl+- / Ctrl+= / Ctrl+0 | smaller / larger / default font |
 | Ctrl+click | opens the link under the pointer |
+| Right click, once `mouse = right menu` is in the [settings](#settings) | a menu: copy, paste, select all, search, settings (with Shift in a program that uses the mouse) |
 
 The keys can be changed, and others added, with `key` and `mouse` lines in the [settings](#settings).
 

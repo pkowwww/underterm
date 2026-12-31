@@ -13,8 +13,8 @@ WLOBJ = wlobj/wl.o wlobj/term.o wlobj/rowcolumn_diacritics_helpers.o wlobj/graph
 	wlobj/cursor-shape-v1.o wlobj/tablet-v2.o wlobj/text-input-unstable-v3.o \
 	wlobj/linux-dmabuf-v1.o wlobj/ext-background-effect-v1.o
 WLPARTS = wl-port/head.h wl-port/xwindow.h wl-port/shim.c wl-port/fonts.c \
-	wl-port/curl.c wl-port/titlebar.c wl-port/hot.c wl-port/wlcode.c
-FRONT = front.h front.c
+	wl-port/curl.c wl-port/titlebar.c wl-port/menu.c wl-port/hot.c wl-port/wlcode.c
+FRONT = front.h front.c menu.c
 X11OBJ = xobj/term.o xobj/x.o xobj/rowcolumn_diacritics_helpers.o xobj/graphics.o xobj/hot.o
 HDR = arg.h config.h term.h win.h graphics.h hot.h khash.h kvec.h
 XHDR = $(HDR) $(FRONT) upgrade.h upgrade.inc settings.h kittyconf.h settle.h bidi.h

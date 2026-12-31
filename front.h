@@ -52,6 +52,7 @@ static void clearhist(const Arg *);
 static void wheelup(const Arg *);
 static void promptjump(const Arg *);
 void search(const Arg *);
+static void showmenu(const Arg *);
 static void wheeldown(const Arg *);
 static void pageup(const Arg *);
 static void pagedown(const Arg *);
@@ -151,6 +152,9 @@ static void carettick(double *);
 static int hotscreen; /* the terminal is as the program before left it */
 static int ownshape; /* the shape is the program's, not that of the settings */
 static int barkey(KeySym, uint);
+static void menuhide(void);
+static int menubutton(XEvent *, int);
+static int menumotion(XEvent *);
 static void dragscrolltick(double *);
 static void xdrawglyphfontspecs(const XftGlyphFontSpec *, Glyph, int, int, int);
 static void xdrawglyph(Glyph, int, int);

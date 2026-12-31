@@ -220,6 +220,7 @@ static const struct {
 	{ "paste",              clippaste },
 	{ "paste-selection",    selpaste },
 	{ "search",             search },
+	{ "menu",               showmenu },
 	{ "scroll-up",          wheelup,       'n' },
 	{ "scroll-down",        wheeldown,     'n' },
 	{ "page-up",            pageup },

@@ -35,7 +35,7 @@ static Arg with;
 ACTION(clipcopy) ACTION(copyorint) ACTION(clippaste) ACTION(numlock)
 ACTION(selpaste) ACTION(zoom) ACTION(zoomabs) ACTION(zoomreset) ACTION(ttysend)
 ACTION(scrollend) ACTION(clearhist) ACTION(wheelup) ACTION(wheeldown)
-ACTION(promptjump) ACTION(search) ACTION(pageup) ACTION(pagedown)
+ACTION(promptjump) ACTION(search) ACTION(showmenu) ACTION(pageup) ACTION(pagedown)
 ACTION(previewimage) ACTION(showimageinfo) ACTION(togglegrdebug)
 ACTION(dumpgrstate) ACTION(unloadimages) ACTION(toggleimages)
 
@@ -315,7 +315,7 @@ keys(void)
 	     "key = f6 send \" a \"\nkey = ctrl+l scroll-top\nkey = ctrl+l scroll-bottom\n"
 	     "key = CTRL+SHIFT+C none\nkey = ctrl+alt+shift+k prompt-up\n"
 	     "mouse = wheel-up scroll-up 9\nmouse = back paste\nmouse = middle none\n"
-	     "mouse = shift+right copy\nwheel-lines = 4\nkey = + page-up\nkey = # page-down");
+	     "mouse = shift+right copy\nmouse = forward menu\nwheel-lines = 4\nkey = + page-up\nkey = # page-down");
 	OK(!told[0]);
 	OK(!strcmp(press('F', 'f', 'f', C|S), "-"));
 	OK(!strcmp(press('C', 'c', 'c', C|S), "-"));
@@ -341,6 +341,7 @@ keys(void)
 	OK(!strcmp(click(Button4, S), "pageup")); /* config.h's own */
 	OK(!strcmp(click(8, 0), "clippaste"));
 	OK(!strcmp(click(8, S), "clippaste")); /* past a program */
+	OK(!strcmp(click(9, 0), "showmenu") && !strcmp(click(9, S), "showmenu"));
 	OK(!strcmp(click(Button2, 0), "-") && !strcmp(click(Button2, S), "-"));
 	OK(!strcmp(click(Button3, S), "clipcopy") && !strcmp(click(Button3, 0), "-"));
 	/* the wheel's and the middle button's stand in for config.h's, which
