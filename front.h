@@ -203,7 +203,7 @@ static int scrollbar = 1;
 /* one of our own where the desktop gives none (GNOME; Wayland only) */
 static int titlebar = 1;
 /* how much of the background is not seen through, 0 to 1, and whether what is
- * behind it is blurred (Wayland only) */
+ * behind it is blurred (that on Wayland only) */
 static float bgopacity = 1;
 static int bgblur = 0;
 /* a picture (PNG) behind all of the text, as large as the window, and how much
@@ -240,7 +240,12 @@ static int drawpass = 0;
 static void xdrawoneimagecell(Glyph, int x, int y);
 static void xclear(int, int, int, int);
 #ifndef WAYLAND
+#ifdef __ANDROID__
 #define XftDrawBackground XftDrawRect
+#else
+static void XftDrawBackground(XftDraw *, const XftColor *, int, int, unsigned int,
+		unsigned int);
+#endif
 #define FIT_ONE 0
 #define FIT_TWO 0
 #endif

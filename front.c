@@ -2305,7 +2305,10 @@ xdrawbox(Color *fg, int i, int x0, int y0)
 			c.color.green = fg->color.green * l[x] / 255;
 			c.color.blue = fg->color.blue * l[x] / 255;
 			c.color.alpha = fg->color.alpha * l[x] / 255;
-			XftDrawRect(xw.draw, &c, x0 + x, y0 + y, x1 - x, y1 - y);
+			/* (XftDrawRect does not blend, it replaces) */
+			XRenderFillRectangle(xw.dpy, PictOpOver,
+					XftDrawPicture(xw.draw), &c.color,
+					x0 + x, y0 + y, x1 - x, y1 - y);
 		}
 	}
 }
