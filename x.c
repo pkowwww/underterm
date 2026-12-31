@@ -1042,7 +1042,7 @@ menupaint(void)
 	static const int part[] = { 22, 50, 55, 80, 95, 235 };
 	Color c[LEN(part)];
 	int i;
-	Pixmap p = XCreatePixmap(xw.dpy, menuwin, menu.w, menu.h, DefaultDepth(xw.dpy, xw.scr));
+	Pixmap p = XCreatePixmap(xw.dpy, menuwin, menu.w, menu.h, xw.depth);
 	XftDraw *d = XftDrawCreate(xw.dpy, p, xw.vis, xw.cmap);
 
 	for (i = 0; i < (int)LEN(part); i++)
@@ -1079,7 +1079,7 @@ menushow(void)
 
 	XTranslateCoordinates(xw.dpy, xw.win, root, menu.x, menu.y, &x, &y, &child);
 	menuwin = XCreateWindow(xw.dpy, root, x, y, menu.w, menu.h, 0,
-			DefaultDepth(xw.dpy, xw.scr), InputOutput, xw.vis,
+			xw.depth, InputOutput, xw.vis,
 			CWOverrideRedirect | CWColormap | CWBorderPixel | CWSaveUnder, &a);
 	menupaint();
 	XMapRaised(xw.dpy, menuwin);
