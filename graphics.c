@@ -3168,7 +3168,7 @@ void gr_init(Display *disp, Visual *vis, Colormap cm) {
 #endif
 
 #ifdef WAYLAND
-	if (!server_active)
+	if (!&server_active || !server_active)
 #endif
 		atexit(gr_deinit);
 }
