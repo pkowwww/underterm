@@ -110,6 +110,7 @@ static int next_id;
 
 static void save_live(Term *);
 static void restore_live(Term *);
+static void reap_children(void);
 
 static void
 server_sigchld(int sig)
@@ -372,6 +373,7 @@ server_pselect(int nfds, fd_set *rfd, fd_set *wfd, const struct timespec *tv)
 
 	if (!t)
 		return pselect(nfds, rfd, wfd, NULL, tv, NULL);
+	reap_children();
 	if (t->exit_requested)
 		server_term_exit(t->exit_status);
 
