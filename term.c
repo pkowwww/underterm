@@ -33,6 +33,32 @@
 #include "hot.h"
 #include "win.h"
 #include "graphics.h"
+#ifdef WAYLAND
+#include "server.h"
+#endif
+
+#ifdef WAYLAND
+static int
+inserver(void)
+{
+	return server_active;
+}
+
+static void
+term_end(int code)
+{
+	if (server_active)
+		server_term_exit(code);
+	exit(code);
+}
+#else
+#define inserver() 0
+static void
+term_end(int code)
+{
+	exit(code);
+}
+#endif
 
 #if   defined(__linux)
  #include <pty.h>
@@ -1306,7 +1332,7 @@ die(const char *errstr, ...)
 	va_start(ap, errstr);
 	vfprintf(stderr, errstr, ap);
 	va_end(ap);
-	exit(1);
+	term_end(1);
 }
 
 /*
@@ -1513,6 +1539,29 @@ ttynew(const char *line, char *cmd, const char *out, char **args)
 		die("fork failed: %s\n", strerror(errno));
 		break;
 	case 0:
+#ifdef WAYLAND
+		if (server_active) {
+			int i;
+			server_active = 0;
+			signal(SIGPIPE, SIG_DFL);
+			signal(SIGUSR1, SIG_DFL);
+			if (term_cwd && *term_cwd)
+				(void)!chdir(term_cwd);
+			if (term_env) {
+				clearenv();
+				for (i = 0; i < term_envc; i++) {
+					char *e = term_env[i], *eq;
+					if (!(eq = strchr(e, '=')))
+						continue;
+					*eq = '\0';
+					setenv(e, eq + 1, 1);
+					*eq = '=';
+				}
+			}
+			if (term_shell)
+				setenv("SHELL", term_shell, 1);
+		}
+#endif
 		close(iofd);
 		close(m);
 		setsid(); /* create a new process group */
@@ -1540,7 +1589,12 @@ ttynew(const char *line, char *cmd, const char *out, char **args)
 		if (fcntl(m, F_SETFL, fcntl(m, F_GETFL) | O_NONBLOCK) == 0)
 			cmdnb = 1;
 		ttyregister(m);
-		signal(SIGCHLD, sigchld);
+#ifdef WAYLAND
+		if (server_active)
+			server_child_pid(pid);
+		else
+#endif
+			signal(SIGCHLD, sigchld);
 		break;
 	}
 	return cmdfd;
@@ -1828,7 +1882,7 @@ ttyread(void)
 			uttygone();
 			return 0;
 #else
-			exit(0);
+			term_end(0);
 #endif
 		}
 		if (ret < 0)
@@ -1849,7 +1903,7 @@ ttyread(void)
 #ifdef TTYPUMP
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	if (cmdnb && flood >= PUMPRATE && flood >= reads * PUMPBIG &&
-	    TIMEDIFF(now, since) <= PUMPMS &&
+	    TIMEDIFF(now, since) <= PUMPMS && !inserver() &&
 	    pumpstart(buf, buflen))
 		buflen = 0;
 	if (flood >= PUMPRATE || TIMEDIFF(now, since) > PUMPMS) {
@@ -2221,7 +2275,8 @@ ttyhangup(void)
 {
 	/* we are about to exit: that the shell does is no news, and sigchld in
 	 * the middle of our exit called exit again, which could hang */
-	signal(SIGCHLD, SIG_IGN);
+	if (!inserver())
+		signal(SIGCHLD, SIG_IGN);
 	/* Send SIGHUP to shell */
 	kill(pid, SIGHUP);
 }
