@@ -102,8 +102,8 @@ Read these with their conditions in mind:
 For Linux there are archives with both programs on the [releases page](https://github.com/tarilka0gg/underterm/releases/latest): `linux-x86_64` for any 64-bit Intel or AMD processor, `linux-aarch64` for 64-bit ARM.
 
 ```sh
-tar xf underterm-1.10.0-linux-x86_64.tar.xz
-underterm-1.10.0-linux-x86_64/install.sh      # into ~/.local: programs, terminal description, menu entry, icon, list of the settings
+tar xf underterm-1.11.0-linux-x86_64.tar.xz
+underterm-1.11.0-linux-x86_64/install.sh      # into ~/.local: programs, terminal description, menu entry, icon, list of the settings
 ```
 
 It needs glibc 2.38 or newer (Ubuntu 24.04, Debian 13, Fedora 39 and later; not Alpine, which has [its own package](#alpine-linux)) and the usual desktop libraries: Wayland, xkbcommon, pixman, fontconfig, freetype, HarfBuzz and libpng for `underterm`; Xlib, Xft, HarfBuzz and imlib2 for `underterm-x11`.
@@ -113,8 +113,8 @@ It needs glibc 2.38 or newer (Ubuntu 24.04, Debian 13, Fedora 39 and later; not 
 A package is with each release:
 
 ```sh
-curl -LO https://github.com/tarilka0gg/underterm/releases/download/v1.10.0/underterm-1.10.0-1-x86_64.pkg.tar.zst
-sudo pacman -U underterm-1.10.0-1-x86_64.pkg.tar.zst
+curl -LO https://github.com/tarilka0gg/underterm/releases/download/v1.11.0/underterm-1.11.0-1-x86_64.pkg.tar.zst
+sudo pacman -U underterm-1.11.0-1-x86_64.pkg.tar.zst
 ```
 
 or build it yourself:
@@ -131,8 +131,8 @@ It is not in the AUR.
 A package is with each release, for Alpine 3.22 and newer on `x86_64` and `aarch64`:
 
 ```sh
-wget https://github.com/tarilka0gg/underterm/releases/download/v1.10.0/underterm-1.10.0-r0-$(uname -m).apk
-doas apk add --allow-untrusted ./underterm-1.10.0-r0-$(uname -m).apk
+wget https://github.com/tarilka0gg/underterm/releases/download/v1.11.0/underterm-1.11.0-r0-$(uname -m).apk
+doas apk add --allow-untrusted ./underterm-1.11.0-r0-$(uname -m).apk
 ```
 
 (`--allow-untrusted` because it is not from Alpine's own servers and signed with a key your system does not know.) To build it yourself, with `alpine-sdk` and your user in the group `abuild`:
