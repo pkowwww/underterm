@@ -2354,6 +2354,7 @@ kbready(void)
 			XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS);
 	munmap(kbnew.map, kbnew.size);
 	kbnew.map = NULL;
+	kbnew.size = 0;
 	xw.xstate = xw.keymap ? xkb_state_new(xw.keymap) : NULL;
 }
 
@@ -3452,6 +3453,11 @@ term_server_cleanup(void)
 {
 	int i;
 
+	if (kbnew.map) {
+		munmap(kbnew.map, kbnew.size);
+		kbnew.map = NULL;
+		kbnew.size = 0;
+	}
 	if (xw.cursortheme) {
 		wl_cursor_theme_destroy(xw.cursortheme);
 		xw.cursortheme = NULL;
