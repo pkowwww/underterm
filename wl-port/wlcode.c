@@ -3281,6 +3281,8 @@ run(void)
 
 		/* the tty, or what is read from it by another thread */
 		infd = ttywaitfd(&ttyin);
+		if (server_active && server_child_gone())
+			ttyin = 1;
 		maxfd = MAX(maxfd, infd);
 
 		FD_ZERO(&rfd);
@@ -3337,6 +3339,8 @@ run(void)
 		}
 		clock_gettime(CLOCK_MONOTONIC, &now);
 		if (FD_ISSET(infd, &rfd))
+			ttyin = 1;
+		if (server_active && server_child_gone())
 			ttyin = 1;
 		if (trim) {
 			timeout = -1;

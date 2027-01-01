@@ -83,7 +83,6 @@ struct Term {
 	int has_pid;
 	int child_gone;
 	int child_status;
-	int exit_requested;
 	int exit_status;
 	int final_status;
 	int in_cleanup;
@@ -150,6 +149,12 @@ int
 server_child_gone(void)
 {
 	return !cur || cur->child_gone;
+}
+
+int
+server_child_code(void)
+{
+	return cur && cur->child_gone ? status_code(cur->child_status) : 1;
 }
 
 static void
@@ -356,8 +361,6 @@ server_turn(Term *t)
 {
 	t->state = T_RUN;
 	swapcontext(&t->ctx, &sched_ctx);
-	if (t->exit_requested)
-		server_term_exit(t->exit_status);
 }
 
 #define YIELD_TICKS 64
@@ -374,8 +377,6 @@ server_pselect(int nfds, fd_set *rfd, fd_set *wfd, const struct timespec *tv)
 	if (!t)
 		return pselect(nfds, rfd, wfd, NULL, tv, NULL);
 	reap_children();
-	if (t->exit_requested)
-		server_term_exit(t->exit_status);
 
 	if (has_r)
 		in_r = *rfd;
@@ -439,8 +440,6 @@ server_pselect(int nfds, fd_set *rfd, fd_set *wfd, const struct timespec *tv)
 	t->ticks = 0;
 	swapcontext(&t->ctx, &sched_ctx);
 
-	if (t->exit_requested)
-		server_term_exit(t->exit_status);
 	if (has_r)
 		*rfd = t->res_rfd;
 	if (has_w)
@@ -720,8 +719,6 @@ reap_children(void)
 			t->has_pid = 0;
 			t->child_gone = 1;
 			t->child_status = stat;
-			t->exit_requested = 1;
-			t->exit_status = status_code(stat);
 			if (t->state == T_WAIT)
 				t->state = T_RUN;
 			break;

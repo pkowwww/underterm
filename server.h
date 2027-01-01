@@ -28,5 +28,6 @@ int server_pselect(int, fd_set *, fd_set *, const struct timespec *);
 void server_term_exit(int) __attribute__((noreturn));
 void server_child_pid(pid_t);
 int server_child_gone(void);
+int server_child_code(void);
 
 #endif

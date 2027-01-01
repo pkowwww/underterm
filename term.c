@@ -1880,8 +1880,13 @@ ttyread(void)
 		/* append read bytes to unprocessed bytes */
 		ret = read(cmdfd, buf+buflen, LEN(readbuf)-buflen);
 
-		if (ret < 0 && (errno == EAGAIN || errno == EINTR))
+		if (ret < 0 && (errno == EAGAIN || errno == EINTR)) {
+#ifdef WAYLAND
+			if (errno == EAGAIN && inserver() && server_child_gone())
+				term_end(server_child_code());
+#endif
 			break;
+		}
 		if (ret <= 0 && turn > 0)
 			break; /* the next call says what it is */
 		if (ret == 0) {
@@ -1890,13 +1895,23 @@ ttyread(void)
 			uttygone();
 			return 0;
 #else
-			if (inserver())
+			if (inserver()) {
+#ifdef WAYLAND
+				if (server_child_gone())
+					term_end(server_child_code());
+#endif
 				break; /* the scheduler has the child's status */
+			}
 			term_end(0);
 #endif
 		}
-		if (ret < 0 && errno == EIO && inserver())
+		if (ret < 0 && errno == EIO && inserver()) {
+#ifdef WAYLAND
+			if (server_child_gone())
+				term_end(server_child_code());
+#endif
 			break; /* the shell has gone; wait for its status */
+		}
 		if (ret < 0)
 			die("couldn't read from shell: %s\n", strerror(errno));
 
