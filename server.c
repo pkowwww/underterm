@@ -1,11 +1,3 @@
-/*
- * The server: one process, many terminals.
- *
- * The terminal code keeps what is its own in writable globals. Every terminal
- * has a copy of those (the two .tu_ sections of underterm.ld) and its own
- * stack; a terminal runs until it has nothing to do, then the copy of the
- * next one is put in place and it goes on. Only one stack runs at a time.
- */
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -38,7 +30,6 @@ char **term_env;
 int term_envc;
 char *term_shell;
 
-/* The writable state of a terminal, as it was before any terminal ran. */
 static unsigned char *base_data;
 static size_t data_size, bss_size;
 static int base_ready;
@@ -88,7 +79,6 @@ struct Term {
 	int in_cleanup;
 	sigjmp_buf exit_jmp;
 
-	/* what the pselect call is waiting for, and what it got */
 	int wait_nfds;
 	int has_r, has_w, has_tv;
 	fd_set rfd, wfd, res_rfd, res_wfd;
@@ -237,11 +227,6 @@ term_destroy(Term *t)
 	free(t);
 }
 
-/*
- * Runs on the stack of a terminal. When the terminal's main loop ends, or
- * something in it exits, the globals are cleaned up here and the scheduler
- * takes the process back.
- */
 static void
 term_trampoline(void)
 {
@@ -367,8 +352,6 @@ pick_run(void)
 	return NULL;
 }
 
-/* Gives another terminal a turn after this one has done a lot without
- * sleeping. Locals stay on the terminal's stack. */
 static void
 server_turn(Term *t)
 {
@@ -426,7 +409,6 @@ server_pselect(int nfds, fd_set *rfd, fd_set *wfd, const struct timespec *tv)
 		return n;
 	}
 
-	/* Nothing now: sleep until a descriptor or the timeout. */
 	t->wait_nfds = nfds;
 	t->has_r = has_r;
 	t->has_w = has_w;
@@ -460,7 +442,6 @@ server_pselect(int nfds, fd_set *rfd, fd_set *wfd, const struct timespec *tv)
 	return t->res_ret;
 }
 
-/* ---- client connections ---- */
 
 typedef struct Conn Conn;
 struct Conn {
@@ -500,7 +481,6 @@ get_u32(const unsigned char *b, size_t len, size_t *at, uint32_t *v)
 	return 1;
 }
 
-/* 0: need more, 1: complete, -1: malformed. */
 static int
 parse_request(Conn *c, int *argcp, char ***argvp, char **cwp,
 		char ***envp, int *envcp, int *flagsp)
@@ -678,7 +658,6 @@ handle_conn(Conn *c)
 	start_client(c);
 }
 
-/* ---- scheduler ---- */
 
 enum { P_LISTEN, P_SIG, P_CONN, P_TERM, P_CLIENT };
 struct PInfo {
@@ -865,7 +844,6 @@ server_loop(void)
 		if (server_stop)
 			break;
 
-		/* Read from clients first: a new terminal may be made now. */
 		for (i = 0; i < npfds; i++) {
 			short rev = pfds[i].revents;
 			if (!rev)
@@ -889,7 +867,6 @@ server_loop(void)
 		}
 		reap_children();
 
-		/* What the waited-for descriptors said. */
 		for (i = 0; i < npfds; i++) {
 			Term *wt = pinfos[i].term;
 			short rev = pfds[i].revents;
@@ -945,7 +922,6 @@ server_loop(void)
 			save_live(run);
 			cur = NULL;
 		}
-		/* another terminal may have become runnable meanwhile */
 		run = pick_run();
 		if (run)
 			goto current_again;

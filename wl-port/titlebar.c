@@ -44,7 +44,7 @@ static struct {
 	struct wl_subsurface *barsub, *edgesub;
 	struct wp_viewport *barport, *edgeport;
 	struct wl_buffer *clear; /* a pixel of nothing */
-	struct TbBuf *bufs;     /* its pictures, until the compositor lets go */
+	struct TbBuf *bufs;
 } tb = { .caps = ~0 };
 
 static void tlclose(void *, struct xdg_toplevel *);
@@ -529,7 +529,6 @@ tbupdate(void)
 }
 
 
-/* The title bar is done: let go of its objects and what it kept. */
 static void
 tbfree(void)
 {

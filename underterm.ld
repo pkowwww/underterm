@@ -1,8 +1,3 @@
-/*
- * The writable globals of the terminal itself, in two sections of their own.
- * The server keeps a copy of these for every terminal and puts one in place
- * when that terminal runs, so one process can host many terminals.
- */
 SECTIONS {
 	.tu_data : {
 		__tu_data_start = .;

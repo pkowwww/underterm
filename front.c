@@ -4444,7 +4444,6 @@ restpack(void)
 }
 
 
-/* A terminal is done: let go of what the front end kept for it. */
 static void
 xunloadfront(void)
 {

@@ -1,11 +1,10 @@
-/* The little protocol between undertermclient and underterm --server. */
 #ifndef UNDER_IPC_H
 #define UNDER_IPC_H
 
 #include <stdint.h>
 
-#define UTERM_IPC_MAGIC 0x55545253u   /* "UTRS" */
-#define UTERM_IPC_REPLY 0x55545252u   /* "UTRR" */
+#define UTERM_IPC_MAGIC 0x55545253u
+#define UTERM_IPC_REPLY 0x55545252u
 
 #define UTERM_IPC_NOWAIT     1u
 #define UTERM_IPC_CLIENT_ENV 2u

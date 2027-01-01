@@ -448,7 +448,7 @@ static HBlock hspare;    /* memory to fill the next block in (hput1) */
 static HPart *parts;     /* the oldest first */
 static int nparts;
 static struct { int y1, y2; } drawnrows;  /* the rows drawregion drew last */
-static int *drawfrom, *drawto, drawcap;  /* columns drawregion drew a row from and to */
+static int *drawfrom, *drawto, drawcap;
 static uchar *findmaybuf;
 static int findmaycap;
 /* the search in the scrollback (tfind) */
@@ -1916,7 +1916,7 @@ ttyread(void)
 				if (server_child_gone())
 					term_end(server_child_code());
 #endif
-				break; /* the scheduler has the child's status */
+				break;
 			}
 			term_end(0);
 #endif
@@ -1926,7 +1926,7 @@ ttyread(void)
 			if (server_child_gone())
 				term_end(server_child_code());
 #endif
-			break; /* the shell has gone; wait for its status */
+			break;
 		}
 		if (ret < 0)
 			die("couldn't read from shell: %s\n", strerror(errno));
@@ -8031,7 +8031,6 @@ tsized(int col, int row)
 }
 
 #ifdef WAYLAND
-/* A terminal is done: let go of what belongs to its context. */
 void
 term_server_shutdown(void)
 {

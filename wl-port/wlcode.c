@@ -3480,8 +3480,6 @@ run(void)
 	}
 }
 
-/* A terminal is done with the compositor: let go of all its objects while the
- * display is still there (wl_display_disconnect does not free them). */
 static void
 wldestroy(void)
 {

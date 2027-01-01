@@ -1241,7 +1241,6 @@ reloaduserfiles(int what)
 	return what;
 }
 
-/* A terminal is done: let go of what its settings and colours took. */
 static void
 settingsforget(void)
 {

@@ -1,4 +1,3 @@
-/* undertermclient: ask a running underterm server for a terminal. */
 #include <errno.h>
 #include <limits.h>
 #include <signal.h>
