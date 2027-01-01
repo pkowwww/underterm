@@ -448,6 +448,9 @@ static HBlock hspare;    /* memory to fill the next block in (hput1) */
 static HPart *parts;     /* the oldest first */
 static int nparts;
 static struct { int y1, y2; } drawnrows;  /* the rows drawregion drew last */
+static int *drawfrom, *drawto, drawcap;  /* columns drawregion drew a row from and to */
+static uchar *findmaybuf;
+static int findmaycap;
 /* the search in the scrollback (tfind) */
 static struct {
 	int on, n;
@@ -3498,8 +3501,8 @@ findbytes(const uchar *t, int len, const uchar *b, int n)
 static int
 findmay(int slot)
 {
-	static uchar *t;
-	static int cap;
+	uchar *t = findmaybuf;
+	int cap = findmaycap;
 	const PRow *p = hrow(slot);
 	const uchar *s, *e;
 	uchar *o;
@@ -3514,6 +3517,8 @@ findmay(int slot)
 	if (cap < p->len + (int)LEN(find.b) + 32) {
 		cap = p->len + LEN(find.b) + 256;
 		t = xrealloc(t, cap);
+		findmaybuf = t;
+		findmaycap = cap;
 	}
 	o = t;
 	for (s = p->d, e = s + p->nbytes; s < e; ) {
@@ -7243,14 +7248,14 @@ tedges(int top, int bot)
 void
 drawregion(int x1, int y1, int x2, int y2)
 {
-	static int *from, *to, cap;
+	int *from = drawfrom, *to = drawto;
 	int y, x, ext, a, b;
 	Line l, sh;
 
-	if (cap < term.row) {
-		cap = term.row;
-		from = xrealloc(from, cap * sizeof(*from));
-		to = xrealloc(to, cap * sizeof(*to));
+	if (drawcap < term.row) {
+		drawcap = term.row;
+		from = drawfrom = xrealloc(from, drawcap * sizeof(*from));
+		to = drawto = xrealloc(to, drawcap * sizeof(*to));
 	}
 	xstartimagedraw(term.dirty, term.row);
 	tedges(0, -1);
@@ -8073,6 +8078,17 @@ term_server_shutdown(void)
 	strescseq.siz = strescseq.len = 0;
 	free(ttyq.s);
 	memset(&ttyq, 0, sizeof(ttyq));
+	free(drawfrom);
+	free(drawto);
+	drawfrom = drawto = NULL;
+	drawcap = 0;
+	free(findmaybuf);
+	findmaybuf = NULL;
+	findmaycap = 0;
+	for (i = 0; i < (int)LEN(linkurl); i++) {
+		free(linkurl[i]);
+		linkurl[i] = NULL;
+	}
 }
 #endif
 

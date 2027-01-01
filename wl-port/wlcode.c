@@ -840,6 +840,8 @@ static const struct zwp_linux_buffer_params_v1_listener dmalistener = {
 static void
 fbdone(void *data, struct zwp_linux_dmabuf_feedback_v1 *f)
 {
+	if (xw.dmafb == f)
+		xw.dmafb = NULL;
 	zwp_linux_dmabuf_feedback_v1_destroy(f);
 	if (xw.direct < 0)
 		xw.direct = 0;
@@ -898,9 +900,9 @@ wdirectok(void)
 		return 0;
 	if (xw.direct < 0 && !asked) {
 		asked = 1;
+		xw.dmafb = zwp_linux_dmabuf_v1_get_default_feedback(xw.dmabuf);
 		zwp_linux_dmabuf_feedback_v1_add_listener(
-				zwp_linux_dmabuf_v1_get_default_feedback(xw.dmabuf),
-				&fblistener, NULL);
+				xw.dmafb, &fblistener, NULL);
 	}
 	return xw.direct > 0;
 }
@@ -3448,11 +3450,202 @@ run(void)
 	}
 }
 
-void
-term_server_cleanup(void)
+/* A terminal is done with the compositor: let go of all its objects while the
+ * display is still there (wl_display_disconnect does not free them). */
+static void
+wldestroy(void)
 {
 	int i;
 
+	for (i = 0; i < (int)LEN(xw.bufs); i++) {
+		WBuf *b = &xw.bufs[i];
+
+		if (b->dmareq) {
+			zwp_linux_buffer_params_v1_destroy(b->dmareq);
+			b->dmareq = NULL;
+		}
+		wbuffree(b);
+	}
+	for (i = 0; i < (int)LEN(xw.mem); i++)
+		wmemfree(&xw.mem[i]);
+	for (i = 0; i < (int)LEN(xw.lbufs); i++) {
+		LBuf *l = &xw.lbufs[i];
+
+		if (l->req)
+			zwp_linux_buffer_params_v1_destroy(l->req);
+		if (l->buf)
+			wl_buffer_destroy(l->buf);
+		memset(l, 0, sizeof(*l));
+	}
+	xw.lay = NULL;
+	if (xw.dmafb)
+		zwp_linux_dmabuf_feedback_v1_destroy(xw.dmafb);
+	xw.dmafb = NULL;
+
+	if (xw.layport)
+		wp_viewport_destroy(xw.layport);
+	if (xw.laysub)
+		wl_subsurface_destroy(xw.laysub);
+	if (xw.laysurface)
+		wl_surface_destroy(xw.laysurface);
+	if (xw.topport)
+		wp_viewport_destroy(xw.topport);
+	if (xw.topsub)
+		wl_subsurface_destroy(xw.topsub);
+	if (xw.topsurface)
+		wl_surface_destroy(xw.topsurface);
+	if (wall.port)
+		wp_viewport_destroy(wall.port);
+	if (wall.sub)
+		wl_subsurface_destroy(wall.sub);
+	if (wall.s)
+		wl_surface_destroy(wall.s);
+	if (wall.buf)
+		wl_buffer_destroy(wall.buf);
+	if (xw.dot)
+		wl_buffer_destroy(xw.dot);
+	if (xw.gave)
+		wl_buffer_destroy(xw.gave);
+	xw.layport = xw.topport = wall.port = NULL;
+	xw.laysub = xw.topsub = wall.sub = NULL;
+	xw.laysurface = xw.topsurface = wall.s = NULL;
+	wall.buf = xw.dot = xw.gave = NULL;
+	tbfree();
+
+	if (xw.deco)
+		zxdg_toplevel_decoration_v1_destroy(xw.deco);
+	if (xw.toplevel)
+		xdg_toplevel_destroy(xw.toplevel);
+	if (xw.xsurface)
+		xdg_surface_destroy(xw.xsurface);
+	if (xw.fracscale)
+		wp_fractional_scale_v1_destroy(xw.fracscale);
+	if (xw.viewport)
+		wp_viewport_destroy(xw.viewport);
+	if (xw.blur)
+		ext_background_effect_surface_v1_destroy(xw.blur);
+	if (xw.surface)
+		wl_surface_destroy(xw.surface);
+	if (xw.framecb)
+		wl_callback_destroy(xw.framecb);
+	xw.deco = NULL;
+	xw.toplevel = NULL;
+	xw.xsurface = NULL;
+	xw.fracscale = NULL;
+	xw.viewport = NULL;
+	xw.blur = NULL;
+	xw.surface = NULL;
+	xw.framecb = NULL;
+
+	if (xw.shapedev)
+		wp_cursor_shape_device_v1_destroy(xw.shapedev);
+	if (xw.keyboard) {
+		if (wl_keyboard_get_version(xw.keyboard) >=
+		    WL_KEYBOARD_RELEASE_SINCE_VERSION)
+			wl_keyboard_release(xw.keyboard);
+		else
+			wl_keyboard_destroy(xw.keyboard);
+	}
+	if (xw.pointer) {
+		if (wl_pointer_get_version(xw.pointer) >=
+		    WL_POINTER_RELEASE_SINCE_VERSION)
+			wl_pointer_release(xw.pointer);
+		else
+			wl_pointer_destroy(xw.pointer);
+	}
+	if (xw.cursorsurface)
+		wl_surface_destroy(xw.cursorsurface);
+	if (xw.seloffer)
+		wl_data_offer_destroy(xw.seloffer);
+	if (xw.dndoffer)
+		wl_data_offer_destroy(xw.dndoffer);
+	if (xw.clipsrc)
+		wl_data_source_destroy(xw.clipsrc);
+	if (xw.dd) {
+		if (wl_proxy_get_version((struct wl_proxy *)xw.dd) >=
+		    WL_DATA_DEVICE_RELEASE_SINCE_VERSION)
+			wl_data_device_release(xw.dd);
+		else
+			wl_data_device_destroy(xw.dd);
+	}
+	if (xw.prioffer)
+		zwp_primary_selection_offer_v1_destroy(xw.prioffer);
+	if (xw.prisrc)
+		zwp_primary_selection_source_v1_destroy(xw.prisrc);
+	if (xw.psd)
+		zwp_primary_selection_device_v1_destroy(xw.psd);
+	if (xw.ti)
+		zwp_text_input_v3_destroy(xw.ti);
+	if (xw.repcb)
+		wl_callback_destroy(xw.repcb);
+	xw.shapedev = NULL;
+	xw.keyboard = NULL;
+	xw.pointer = NULL;
+	xw.cursorsurface = NULL;
+	xw.seloffer = xw.dndoffer = NULL;
+	xw.clipsrc = NULL;
+	xw.dd = NULL;
+	xw.prioffer = NULL;
+	xw.prisrc = NULL;
+	xw.psd = NULL;
+	xw.ti = NULL;
+	xw.repcb = NULL;
+
+	if (xw.seat) {
+		if (wl_proxy_get_version((struct wl_proxy *)xw.seat) >=
+		    WL_SEAT_RELEASE_SINCE_VERSION)
+			wl_seat_release(xw.seat);
+		else
+			wl_seat_destroy(xw.seat);
+	}
+	if (xw.shapemgr)
+		wp_cursor_shape_manager_v1_destroy(xw.shapemgr);
+	if (xw.psm)
+		zwp_primary_selection_device_manager_v1_destroy(xw.psm);
+	if (xw.ddm)
+		wl_data_device_manager_destroy(xw.ddm);
+	if (xw.timgr)
+		zwp_text_input_manager_v3_destroy(xw.timgr);
+	if (xw.viewporter)
+		wp_viewporter_destroy(xw.viewporter);
+	if (xw.fracmgr)
+		wp_fractional_scale_manager_v1_destroy(xw.fracmgr);
+	if (xw.blurmgr)
+		ext_background_effect_manager_v1_destroy(xw.blurmgr);
+	if (xw.decomgr)
+		zxdg_decoration_manager_v1_destroy(xw.decomgr);
+	if (xw.dmabuf)
+		zwp_linux_dmabuf_v1_destroy(xw.dmabuf);
+	if (xw.wmbase)
+		xdg_wm_base_destroy(xw.wmbase);
+	if (xw.shm)
+		wl_shm_destroy(xw.shm);
+	if (xw.subcompositor)
+		wl_subcompositor_destroy(xw.subcompositor);
+	if (xw.compositor)
+		wl_compositor_destroy(xw.compositor);
+	if (xw.registry)
+		wl_registry_destroy(xw.registry);
+	xw.seat = NULL;
+	xw.shapemgr = NULL;
+	xw.psm = NULL;
+	xw.ddm = NULL;
+	xw.timgr = NULL;
+	xw.viewporter = NULL;
+	xw.fracmgr = NULL;
+	xw.blurmgr = NULL;
+	xw.decomgr = NULL;
+	xw.dmabuf = NULL;
+	xw.wmbase = NULL;
+	xw.shm = NULL;
+	xw.subcompositor = NULL;
+	xw.compositor = NULL;
+	xw.registry = NULL;
+}
+
+void
+term_server_cleanup(void)
+{
 	if (kbnew.map) {
 		munmap(kbnew.map, kbnew.size);
 		kbnew.map = NULL;
@@ -3482,27 +3675,10 @@ term_server_cleanup(void)
 		xkb_context_unref(xw.xkb);
 		xw.xkb = NULL;
 	}
-	if (stylepattern && xw.dpy)
-		xunloadfonts();
-	if (xw.dpy) {
-		for (i = 0; i < (int)LEN(xw.bufs); i++)
-			wbuffree(&xw.bufs[i]);
-		for (i = 0; i < (int)LEN(xw.mem); i++)
-			wmemfree(&xw.mem[i]);
-		lbufexpire(1e300);
-		if (wall.buf) {
-			wl_buffer_destroy(wall.buf);
-			wall.buf = NULL;
-		}
-		if (xw.dot) {
-			wl_buffer_destroy(xw.dot);
-			xw.dot = NULL;
-		}
-		if (xw.gave) {
-			wl_buffer_destroy(xw.gave);
-			xw.gave = NULL;
-		}
-	}
+	xunloadfront();
+	settingsforget();
+	if (xw.dpy)
+		wldestroy();
 	gr_deinit();
 	if (xw.dpy) {
 		wl_display_disconnect(xw.dpy);
@@ -3511,10 +3687,6 @@ term_server_cleanup(void)
 	if (xw.repfd > 2)
 		close(xw.repfd);
 	xw.repfd = 0;
-	if (userwatch >= 0) {
-		close(userwatch);
-		userwatch = -1;
-	}
 	free(xw.specbuf);
 	xw.specbuf = NULL;
 	free(xw.dmg);
