@@ -13,13 +13,24 @@ writeall(int fd, const char *s)
 {
 	size_t len = s ? strlen(s) : 0;
 	ssize_t n;
-	struct pollfd pfd = { .fd = fd, .events = POLLOUT };
 	void (*old)(int) = signal(SIGPIPE, SIG_IGN);
 
 	while (len > 0) {
 		n = write(fd, s, len);
-		if (n < 0 && errno == EAGAIN && poll(&pfd, 1, 1000) > 0)
-			continue;
+		if (n < 0 && errno == EAGAIN) {
+			fd_set wd;
+			struct timespec ts = { 1, 0 };
+			int r;
+
+			FD_ZERO(&wd);
+			FD_SET(fd, &wd);
+			r = server_pselect(fd + 1, NULL, &wd, &ts);
+			if (r < 0 && errno == EINTR)
+				continue;
+			if (r > 0 && FD_ISSET(fd, &wd))
+				continue;
+			break;
+		}
 		if (n < 0 && errno == EINTR)
 			continue;
 		if (n <= 0)
@@ -62,8 +73,21 @@ readfd(int fd, size_t *lenp)
 
 	wl_display_flush(xw.dpy);
 	for (;;) {
-		if (poll(&pfd, 1, 2000) <= 0)
+		if (server_active) {
+			fd_set rd;
+			struct timespec ts = { 2, 0 };
+			int r;
+
+			FD_ZERO(&rd);
+			FD_SET(fd, &rd);
+			r = server_pselect(fd + 1, &rd, NULL, &ts);
+			if (r < 0 && errno == EINTR)
+				continue;
+			if (r <= 0 || !FD_ISSET(fd, &rd))
+				break;
+		} else if (poll(&pfd, 1, 2000) <= 0) {
 			break;
+		}
 		if (len + 4096 > cap) {
 			cap = cap ? cap * 2 : 8192;
 			data = xrealloc(data, cap);
