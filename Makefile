@@ -111,6 +111,8 @@ install:
 	chmod 644 $(DESTDIR)$(MANPREFIX)/man1/underterm.1 $(DESTDIR)$(MANPREFIX)/man1/undertermclient.1
 	install -D -m 644 data/config $(DESTDIR)$(PREFIX)/share/underterm/config
 	install -D -m 644 data/underterm.desktop $(DESTDIR)$(PREFIX)/share/applications/underterm.desktop
+	install -D -m 644 data/undertermclient.desktop $(DESTDIR)$(PREFIX)/share/applications/undertermclient.desktop
+	install -D -m 644 data/undertermserver.desktop $(DESTDIR)$(PREFIX)/share/applications/undertermserver.desktop
 	install -D -m 644 data/underterm.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/underterm.svg
 	tic -sx $${TERMINFO:+-o "$$TERMINFO"} underterm.info
 
@@ -120,6 +122,8 @@ uninstall:
 	rm -f $(DESTDIR)$(PREFIX)/bin/undertermclient
 	rm -f $(DESTDIR)$(PREFIX)/share/underterm/config
 	rm -f $(DESTDIR)$(PREFIX)/share/applications/underterm.desktop
+	rm -f $(DESTDIR)$(PREFIX)/share/applications/undertermclient.desktop
+	rm -f $(DESTDIR)$(PREFIX)/share/applications/undertermserver.desktop
 	rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/underterm.svg
 	rm -f $(DESTDIR)$(MANPREFIX)/man1/underterm.1 $(DESTDIR)$(MANPREFIX)/man1/undertermclient.1
 

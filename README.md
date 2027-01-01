@@ -214,7 +214,7 @@ GNOME draws no title bar for Wayland programs, so there underterm has its own, i
 printf '\e]1337;SetBackgroundImageFile=%s\a' "$(printf %s /path/to/picture.png | base64 -w0)"
 ```
 
-`make install` also installs the terminal description `underterm.info` (with `tic` from ncurses), a desktop entry and an icon.
+`make install` also installs the terminal description `underterm.info` (with `tic` from ncurses), desktop entries for underterm, undertermclient and the server, and an icon.
 
 ### Android
 
