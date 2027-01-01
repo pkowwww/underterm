@@ -3674,6 +3674,7 @@ wldestroy(void)
 void
 term_server_cleanup(void)
 {
+	menuhide();
 	if (kbnew.map) {
 		munmap(kbnew.map, kbnew.size);
 		kbnew.map = NULL;
