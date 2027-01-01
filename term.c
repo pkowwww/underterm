@@ -1082,6 +1082,22 @@ selstart(int col, int row, int snap)
 	tsetdirt(sel.nb.y + term.scr, sel.ne.y + term.scr);
 }
 
+/* All of the scrollback and the screen, up to the last row with text. */
+void
+tselectall(void)
+{
+	int last = term.row - 1, col;
+
+	twall(); /* (older rows may wait to be wrapped anew) */
+	while (last > HTOP && !tlinelen(last))
+		last--;
+	/* (not past the text: a newline would be copied after it) */
+	col = MAX(tlinelen(last) - 1, 0);
+	selstart(0, HTOP + term.scr, 0);
+	selextend(col, last + term.scr, SEL_REGULAR, 0);
+	selextend(col, last + term.scr, SEL_REGULAR, 1);
+}
+
 void
 selextend(int col, int row, int type, int done)
 {

@@ -157,6 +157,7 @@ void resettitle(void);
 void selclear(void);
 void selinit(void);
 void selstart(int, int, int);
+void tselectall(void);
 void selextend(int, int, int, int);
 int selfollow(void);
 void selfollowed(void);

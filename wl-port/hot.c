@@ -294,6 +294,7 @@ hotgo(void)
 	if (access(path, X_OK) < 0 ||
 	    (fd = memfd_create("underterm-state", MFD_CLOEXEC)) < 0)
 		return;
+	menuhide();
 	if (!hotwrite(fd)) {
 		close(fd);
 		return;
@@ -572,6 +573,7 @@ hotstart(void)
 	fd = atoi(s);
 	unsetenv(HOTENV);
 	hoton = fd > 2 && hotread(fd);
+	tb.layers = hoton; /* (there may have been some) */
 	if (fd > 2)
 		close(fd);
 	return hoton;

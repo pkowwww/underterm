@@ -142,6 +142,7 @@ typedef struct {
 	int need;               /* something happened that may need drawing */
 	int wantdraw;           /* a draw was put off until the compositor is ready */
 	/* the layer over the window with a program's picture */
+	uint32_t keycode; /* of the key that went down last */
 	struct wl_surface *laysurface;
 	struct wl_subsurface *laysub;
 	struct wp_viewport *layport;

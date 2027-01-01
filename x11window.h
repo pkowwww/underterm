@@ -21,6 +21,11 @@ typedef struct {
 	} ime;
 	Draw draw;
 	Visual *vis;
+	int depth;
+	int glass;      /* its pixels have an alpha (background-opacity) */
+	int composited; /* and there is somebody to look at it */
+	Atom cmsel;
+	int cmevent; /* tells that this changed (0: nothing does) */
 	XSetWindowAttributes attrs;
 	int scr;
 	int isfixed; /* is fixed geometry? */

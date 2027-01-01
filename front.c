@@ -740,6 +740,8 @@ bpress(XEvent *e)
 {
 	int btn = e->xbutton.button;
 
+	if (menubutton(e, 1))
+		return;
 	if (1 <= btn && btn <= 11)
 		buttons |= 1 << (btn-1);
 	if (barpress(e))
@@ -905,6 +907,8 @@ brelease(XEvent *e)
 
 	if (1 <= btn && btn <= 11)
 		buttons &= ~(1 << (btn-1));
+	if (menubutton(e, 0))
+		return;
 
 	if (btn == Button1) {
 		if (dragscroll.app) { /* what has scrolled until now */
@@ -960,6 +964,8 @@ brelease(XEvent *e)
 void
 bmotion(XEvent *e)
 {
+	if (menumotion(e))
+		return;
 	if (bar.drag) {
 		barmove(e->xbutton.y);
 		return;
@@ -987,6 +993,7 @@ cresize(int width, int height)
 {
 	int col, row, bx = MAX(borderpx, padx), by = MAX(borderpx, pady);
 
+	menuhide();
 	held.on = termpartly = 0;
 	if (width != 0)
 		win.w = width;
@@ -1034,6 +1041,7 @@ cresize(int width, int height)
 static void
 cresizelater(int width, int height)
 {
+	menuhide();
 	win.w = width;
 	win.h = height;
 	held.on = termpartly = 1;
@@ -1669,33 +1677,39 @@ linkok(const char *url)
 }
 
 #ifndef __ANDROID__
-/* The link opened by its own program, apart from us (no zombie is left). */
-static void
-xopenurl(const char *url)
+/* True in a new process, for a program apart from us (no zombie is left). */
+static int
+apart(void)
 {
 	pid_t pid;
+	int fd;
 
-	if (!linkok(url) || !linkopen || !*linkopen)
-		return;
 	if ((pid = fork()) == 0) {
 		setsid();
-		if (fork() == 0) {
-			int fd = open("/dev/null", O_RDWR);
-
-			if (fd >= 0) {
-				dup2(fd, 0);
-				dup2(fd, 1);
-				dup2(fd, 2);
-			}
-			signal(SIGPIPE, SIG_DFL);
-			signal(SIGUSR1, SIG_DFL);
-			execlp(linkopen, linkopen, url, (char *)NULL);
-			_exit(127);
+		if (fork() != 0)
+			_exit(0);
+		if ((fd = open("/dev/null", O_RDWR)) >= 0) {
+			dup2(fd, 0);
+			dup2(fd, 1);
+			dup2(fd, 2);
 		}
-		_exit(0);
+		signal(SIGPIPE, SIG_DFL);
+		signal(SIGUSR1, SIG_DFL);
+		return 1;
 	}
 	if (pid > 0)
 		waitpid(pid, NULL, 0);
+	return 0;
+}
+
+/* The link opened by its own program. */
+static void
+xopenurl(const char *url)
+{
+	if (linkok(url) && linkopen && *linkopen && apart()) {
+		execlp(linkopen, linkopen, url, (char *)NULL);
+		_exit(127);
+	}
 }
 #endif
 
@@ -2295,7 +2309,10 @@ xdrawbox(Color *fg, int i, int x0, int y0)
 			c.color.green = fg->color.green * l[x] / 255;
 			c.color.blue = fg->color.blue * l[x] / 255;
 			c.color.alpha = fg->color.alpha * l[x] / 255;
-			XftDrawRect(xw.draw, &c, x0 + x, y0 + y, x1 - x, y1 - y);
+			/* (XftDrawRect does not blend, it replaces) */
+			XRenderFillRectangle(xw.dpy, PictOpOver,
+					XftDrawPicture(xw.draw), &c.color,
+					x0 + x, y0 + y, x1 - x, y1 - y);
 		}
 	}
 }

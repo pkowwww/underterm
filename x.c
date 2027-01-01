@@ -1,5 +1,6 @@
 /* See LICENSE for license details. */
 #include <ctype.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <math.h>
 #include <limits.h>
@@ -52,6 +53,7 @@ static void selrequest(XEvent *);
 static void xdndmessage(XClientMessageEvent *);
 static void xdndreceive(Atom);
 static void xuserfiles(void);
+static void xwinback(void);
 
 static void (*handler[LASTEvent])(XEvent *) = {
 	[KeyPress] = kpress,
@@ -81,6 +83,7 @@ static void (*handler[LASTEvent])(XEvent *) = {
 };
 
 #include "front.c"
+#include "menu.c"
 #include "upgrade.h"
 
 void
@@ -438,6 +441,133 @@ xsetsel(char *str)
 	setsel(str, CurrentTime);
 }
 
+/*
+ * A window to see through (background-opacity): its pixels have an alpha,
+ * and the default background is less than solid, its colour multiplied by
+ * that as XRender and compositors have it. All else is put over it solid.
+ * Such a window costs the compositor more, so only one that starts with an
+ * opacity below 1 is made that way. While nobody composites the screen the
+ * alpha would only make the colour darker: it is solid then.
+ */
+static int
+xglassvisual(void)
+{
+	XVisualInfo want = { .screen = xw.scr, .depth = 32, .class = TrueColor };
+	XVisualInfo *v;
+	XRenderPictFormat *f;
+	int i, n = 0, found = 0;
+
+	v = XGetVisualInfo(xw.dpy, VisualScreenMask | VisualDepthMask |
+			VisualClassMask, &want, &n);
+	for (i = 0; i < n && !found; i++) {
+		f = XRenderFindVisualFormat(xw.dpy, v[i].visual);
+		if (!f || f->type != PictTypeDirect ||
+		    f->direct.alphaMask != 0xff || f->direct.alpha != 24 ||
+		    v[i].red_mask != 0xff0000 || v[i].blue_mask != 0xff)
+			continue;
+		xw.vis = v[i].visual;
+		found = 1;
+	}
+	if (v)
+		XFree(v);
+	return found;
+}
+
+/* c as the background of the window or of a cell. */
+static XRenderColor
+xglass(const XftColor *c)
+{
+	XRenderColor r = c->color;
+	uint32_t a = bgopacity * 0xffff + 0.5f;
+
+	if (!xw.glass || !xw.composited || a >= 0xffff ||
+	    c != &dc.col[IS_SET(MODE_REVERSE) ? defaultfg : defaultbg])
+		return r;
+	r.red = r.red * a / 0xffff;
+	r.green = r.green * a / 0xffff;
+	r.blue = r.blue * a / 0xffff;
+	r.alpha = a;
+	return r;
+}
+
+static void
+XftDrawBackground(XftDraw *d, const XftColor *c, int x, int y, unsigned int w,
+		unsigned int h)
+{
+	XftColor g = *c;
+
+	g.color = xglass(c);
+	XftDrawRect(d, &g, x, y, w, h);
+}
+
+/* What the X server shows in new parts of the window until they are drawn. */
+void
+xwinback(void)
+{
+	XRenderColor r;
+
+	if (!xw.glass)
+		return;
+	r = xglass(&dc.col[IS_SET(MODE_REVERSE) ? defaultfg : defaultbg]);
+	XSetWindowBackground(xw.dpy, xw.win, (ulong)(r.alpha >> 8) << 24 |
+			(r.red >> 8) << 16 | (r.green >> 8) << 8 | r.blue >> 8);
+}
+
+/* Is the screen composited? The owner of a selection says so (EWMH).
+ * Xwayland always is, not all of them say it. */
+static void
+xaskcompositor(void)
+{
+	int a, b, c;
+
+	xw.composited = XGetSelectionOwner(xw.dpy, xw.cmsel) != None ||
+			XQueryExtension(xw.dpy, "XWAYLAND", &a, &b, &c);
+	xwinback();
+}
+
+/* One that starts or ends later is told by XFixes, which Xlib has loaded for
+ * the mouse cursor; without it windows opened from then on know. */
+static void
+xwatchcompositor(void)
+{
+	char name[32];
+	Bool (*query)(Display *, int *, int *);
+	void (*sel)(Display *, Window, Atom, unsigned long);
+	void *lib;
+	int first, err;
+
+	if (!xw.glass)
+		return;
+	snprintf(name, sizeof(name), "_NET_WM_CM_S%d", xw.scr);
+	xw.cmsel = XInternAtom(xw.dpy, name, False);
+	if ((lib = dlopen("libXfixes.so.3", RTLD_NOW))) {
+		*(void **)&query = dlsym(lib, "XFixesQueryExtension");
+		*(void **)&sel = dlsym(lib, "XFixesSelectSelectionInput");
+		if (query && sel && query(xw.dpy, &first, &err)) {
+			/* (a new owner, its window or the owner itself gone) */
+			sel(xw.dpy, xw.win, xw.cmsel, 7);
+			xw.cmevent = first;
+		}
+	}
+	xaskcompositor();
+}
+
+/* An event of that: 1. */
+static int
+xcompositorevent(XEvent *ev)
+{
+	int was = xw.composited;
+
+	if (!xw.cmevent || ev->type != xw.cmevent)
+		return 0;
+	xaskcompositor();
+	if (xw.composited != was) {
+		xclear(0, 0, win.w, win.h);
+		redraw();
+	}
+	return 1;
+}
+
 void
 xresize(int col, int row)
 {
@@ -446,7 +576,7 @@ xresize(int col, int row)
 
 	XFreePixmap(xw.dpy, xw.buf);
 	xw.buf = XCreatePixmap(xw.dpy, xw.win, win.w, win.h,
-			DefaultDepth(xw.dpy, xw.scr));
+			xw.depth);
 	XftDrawChange(xw.draw, xw.buf);
 	xclear(0, 0, win.w, win.h);
 
@@ -568,6 +698,7 @@ xinit(int cols, int rows)
 	XGCValues gcvalues;
 	Cursor cursor;
 	Window parent, root;
+	XWindowAttributes in;
 	pid_t thispid = getpid();
 	XColor xmousefg, xmousebg;
 
@@ -575,6 +706,19 @@ xinit(int cols, int rows)
 		die("can't open display\n");
 	xw.scr = XDefaultScreen(xw.dpy);
 	xw.vis = XDefaultVisual(xw.dpy, xw.scr);
+	xw.depth = XDefaultDepth(xw.dpy, xw.scr);
+	xw.cmap = XDefaultColormap(xw.dpy, xw.scr);
+	root = XRootWindow(xw.dpy, xw.scr);
+	if (!(opt_embed && (parent = strtol(opt_embed, NULL, 0))))
+		parent = root;
+	/* (in another window that has no alpha it would only be darker) */
+	if (bgopacity < 1 && (parent == root ||
+	    (XGetWindowAttributes(xw.dpy, parent, &in) && in.depth == 32)) &&
+	    xglassvisual()) {
+		xw.glass = 1;
+		xw.depth = 32;
+		xw.cmap = XCreateColormap(xw.dpy, root, xw.vis, AllocNone);
+	}
 
 	/* font */
 	padx = padx0;
@@ -584,7 +728,6 @@ xinit(int cols, int rows)
 	xloadfonts(usedfont, 0);
 
 	/* colors */
-	xw.cmap = XDefaultColormap(xw.dpy, xw.scr);
 	loadusercolors();
 	xloadcols();
 	watchuserfiles();
@@ -606,22 +749,20 @@ xinit(int cols, int rows)
 		| ButtonMotionMask | ButtonPressMask | ButtonReleaseMask;
 	xw.attrs.colormap = xw.cmap;
 
-	root = XRootWindow(xw.dpy, xw.scr);
-	if (!(opt_embed && (parent = strtol(opt_embed, NULL, 0))))
-		parent = root;
 	xw.win = XCreateWindow(xw.dpy, root, xw.l, xw.t,
-			win.w, win.h, 0, XDefaultDepth(xw.dpy, xw.scr), InputOutput,
+			win.w, win.h, 0, xw.depth, InputOutput,
 			xw.vis, CWBackPixel | CWBorderPixel | CWBitGravity
 			| CWEventMask | CWColormap, &xw.attrs);
 	if (parent != root)
 		XReparentWindow(xw.dpy, xw.win, parent, xw.l, xw.t);
+	xwatchcompositor();
 
 	memset(&gcvalues, 0, sizeof(gcvalues));
 	gcvalues.graphics_exposures = False;
 	dc.gc = XCreateGC(xw.dpy, xw.win, GCGraphicsExposures,
 			&gcvalues);
 	xw.buf = XCreatePixmap(xw.dpy, xw.win, win.w, win.h,
-			DefaultDepth(xw.dpy, xw.scr));
+			xw.depth);
 	XSetForeground(xw.dpy, dc.gc, dc.col[defaultbg].pixel);
 	XFillRectangle(xw.dpy, xw.buf, dc.gc, 0, 0, win.w, win.h);
 
@@ -855,6 +996,113 @@ xximspot(int x, int y)
 	XSetICValues(xw.ime.xic, XNPreeditAttributes, xw.ime.spotlist, NULL);
 }
 
+/* ---- the menu ---- */
+
+static Window menuwin; /* one that the window manager leaves alone */
+
+static void
+menumeasure(void)
+{
+	menu.w = 14 * win.cw;
+	menu.ih = win.ch * 3 / 2;
+	menu.pad = MAX(win.ch / 4, 2);
+}
+
+static int
+menuwhere(int *x, int *y)
+{
+	Window root, child;
+	int rx, ry;
+	uint mask;
+
+	return XQueryPointer(xw.dpy, xw.win, &root, &child, &rx, &ry, x, y, &mask) &&
+	       BETWEEN(*x, 0, win.w - 1) && BETWEEN(*y, 0, win.h - 1);
+}
+
+/* The colour of the text over that of the background, by f of 255. */
+static void
+menucolor(Color *c, int f)
+{
+	const XRenderColor *a = &dc.col[IS_SET(MODE_REVERSE) ? defaultbg : defaultfg].color;
+	const XRenderColor *b = &dc.col[IS_SET(MODE_REVERSE) ? defaultfg : defaultbg].color;
+	XRenderColor m = {
+		(a->red * f + b->red * (255 - f)) / 255,
+		(a->green * f + b->green * (255 - f)) / 255,
+		(a->blue * f + b->blue * (255 - f)) / 255, 0xffff };
+
+	if (!XftColorAllocValue(xw.dpy, xw.vis, xw.cmap, &m, c))
+		*c = dc.col[f > 128 ? defaultfg : defaultbg];
+}
+
+/* As the background of its window: the server draws that when it is seen. */
+static void
+menupaint(void)
+{
+	enum { BACK, LINE, LIT, EDGE, DIM, TEXT };
+	static const int part[] = { 22, 50, 55, 80, 95, 235 };
+	Color c[LEN(part)];
+	int i;
+	Pixmap p = XCreatePixmap(xw.dpy, menuwin, menu.w, menu.h, xw.depth);
+	XftDraw *d = XftDrawCreate(xw.dpy, p, xw.vis, xw.cmap);
+
+	for (i = 0; i < (int)LEN(part); i++)
+		menucolor(&c[i], part[i]);
+	XftDrawRect(d, &c[EDGE], 0, 0, menu.w, menu.h);
+	XftDrawRect(d, &c[BACK], 1, 1, menu.w - 2, menu.h - 2);
+	XftDrawRect(d, &c[LINE], 1, menutop(MENU_SEARCH) - menu.pad, menu.w - 2, 1);
+	for (i = 0; i < MENU_N; i++) {
+		if (i == menu.hot)
+			XftDrawRect(d, &c[LIT], 1, menutop(i), menu.w - 2, menu.ih);
+		XftDrawStringUtf8(d, &c[menuenabled(i) ? TEXT : DIM], dc.font.match,
+				win.cw * 3 / 2,
+				menutop(i) + (menu.ih - win.ch) / 2 + dc.font.ascent,
+				(const FcChar8 *)menulabel[i], strlen(menulabel[i]));
+	}
+	XSetWindowBackgroundPixmap(xw.dpy, menuwin, p);
+	XClearWindow(xw.dpy, menuwin);
+	for (i = 0; i < (int)LEN(part); i++)
+		XftColorFree(xw.dpy, xw.vis, xw.cmap, &c[i]);
+	XftDrawDestroy(d);
+	XFreePixmap(xw.dpy, p);
+}
+
+/* The pointer and the keys are ours while it is open, also over other windows
+ * (and where the keys go to the window under the pointer: that is the menu's). */
+static int
+menushow(void)
+{
+	XSetWindowAttributes a = { .override_redirect = True, .colormap = xw.cmap,
+		.border_pixel = 0, .save_under = True };
+	Window root = XRootWindow(xw.dpy, xw.scr), child;
+	Cursor arrow;
+	int x, y, ok;
+
+	XTranslateCoordinates(xw.dpy, xw.win, root, menu.x, menu.y, &x, &y, &child);
+	menuwin = XCreateWindow(xw.dpy, root, x, y, menu.w, menu.h, 0,
+			xw.depth, InputOutput, xw.vis,
+			CWOverrideRedirect | CWColormap | CWBorderPixel | CWSaveUnder, &a);
+	menupaint();
+	XMapRaised(xw.dpy, menuwin);
+	arrow = XCreateFontCursor(xw.dpy, XC_left_ptr);
+	ok = XGrabPointer(xw.dpy, xw.win, False,
+			ButtonPressMask | ButtonReleaseMask | PointerMotionMask,
+			GrabModeAsync, GrabModeAsync, None, arrow, CurrentTime) == GrabSuccess;
+	XFreeCursor(xw.dpy, arrow);
+	if (ok)
+		XGrabKeyboard(xw.dpy, xw.win, False, GrabModeAsync, GrabModeAsync, CurrentTime);
+	else
+		XDestroyWindow(xw.dpy, menuwin);
+	return ok;
+}
+
+static void
+menugone(void)
+{
+	XUngrabPointer(xw.dpy, CurrentTime);
+	XUngrabKeyboard(xw.dpy, CurrentTime);
+	XDestroyWindow(xw.dpy, menuwin);
+}
+
 void
 expose(XEvent *ev)
 {
@@ -920,6 +1168,9 @@ focus(XEvent *ev)
 		if (IS_SET(MODE_FOCUS))
 			ttywrite("\033[I", 3, 0);
 	} else {
+		menuhide();
+		if (e->mode != NotifyUngrab) /* (what the menu had) */
+			menu.key = 0;
 		if (xw.ime.xic)
 			XUnsetICFocus(xw.ime.xic);
 		win.mode &= ~MODE_FOCUSED;
@@ -941,7 +1192,7 @@ kpress(XEvent *ev)
 	int find, g, i;
 
 	clock_gettime(CLOCK_MONOTONIC, &keyat);
-	if (IS_SET(MODE_KBDLOCK))
+	if (IS_SET(MODE_KBDLOCK) || e->keycode == menu.key)
 		return;
 
 	if (xw.ime.xic) {
@@ -951,6 +1202,8 @@ kpress(XEvent *ev)
 	} else {
 		len = XLookupString(e, buf, sizeof buf, &ksym, NULL);
 	}
+	if (menukey(ksym, e->keycode))
+		return;
 	if ((find = searchkey(ksym, e->state, buf, len)) == 1)
 		return;
 	if (barkey(ksym, e->state))
@@ -1016,7 +1269,11 @@ krelease(XEvent *ev)
 
 	if (e->keycode == heldkey)
 		heldkey = 0;
-	if (!(tkbdflags() & 2) || IS_SET(MODE_KBDLOCK) || tfinding())
+	if (e->keycode == menu.key) {
+		menu.key = 0;
+		return;
+	}
+	if (!(tkbdflags() & 2) || IS_SET(MODE_KBDLOCK) || tfinding() || menu.open)
 		return;
 	len = XLookupString(e, buf, sizeof buf, &ksym, NULL);
 	kittykey(ksym, XkbKeycodeToKeysym(xw.dpy, e->keycode, g, 0),
@@ -1078,6 +1335,7 @@ xuserfiles(void)
 
 	if (!what)
 		return;
+	menuhide();
 	what = reloaduserfiles(what);
 	if (what & 2) {
 		padx = padx0;
@@ -1091,6 +1349,7 @@ xuserfiles(void)
 	}
 	if (what & 1)
 		xloadcols();
+	xwinback();
 	redraw();
 }
 
@@ -1117,7 +1376,7 @@ run(void)
 		 * does filter out the key event and some client message for
 		 * the input method too.
 		 */
-		if (XFilterEvent(&ev, None))
+		if (XFilterEvent(&ev, None) || xcompositorevent(&ev))
 			continue;
 		if (ev.type == ConfigureNotify) {
 			w = ev.xconfigure.width;
@@ -1206,6 +1465,10 @@ run(void)
 		while (FD_ISSET(xfd, &rfd) ? XPending(xw.dpy)
 		                           : XEventsQueued(xw.dpy, QueuedAlready)) {
 			XNextEvent(xw.dpy, &ev);
+			if (xcompositorevent(&ev)) {
+				xev = MAX(xev, 1);
+				continue;
+			}
 			/* a key let go changes nothing that is drawn */
 			xev = ev.type == ConfigureNotify ? 2 : MAX(xev, ev.type != KeyRelease);
 			if (XFilterEvent(&ev, None))

@@ -206,7 +206,7 @@ sudo make install
 
 GNOME draws no title bar for Wayland programs, so there underterm has its own, in the colours of the text: buttons to hide, maximize and close, dragging, a double click, the window menu on the right button, and the edges to resize by. `title-bar = false` takes it away. Desktops that have their own keep them. The icon comes with `install.sh` or `make install` (GNOME may need a few seconds to see it): a program only unpacked and started has none there.
 
-`background-opacity = 0.85` lets some of what is behind the window through its background; text, pictures and cells with a background of their own stay solid. `background-blur = true` asks the desktop to blur it, which those with ext-background-effect do, niri 26.04 for one (there it is the wallpaper that shows, unless a window rule has `background-effect { xray false; }`); GNOME does not. Both are for Wayland, open windows follow at once, and they cost no more memory or processor time in underterm.
+`background-opacity = 0.85` lets some of what is behind the window through its background; text, pictures and cells with a background of their own stay solid. `background-blur = true` asks the desktop to blur it, which those with ext-background-effect do, niri 26.04 for one (there it is the wallpaper that shows, unless a window rule has `background-effect { xray false; }`); GNOME does not. Open windows follow at once, and it costs no more memory or processor time in underterm. On X11 `background-opacity` needs a compositor (picom, or that of the desktop), a window opened while it was 1 stays solid until a new one is opened, and there is no blur.
 
 `background-image = ~/Pictures/terminal.png` puts a PNG behind the text, stretched over the window, and `background-tint` (0 to 1) says how much of it the background colour covers. It is a surface of its own that the compositor scales, so scrolling, clearing, full-screen programs and new window sizes leave it alone. It is for Wayland and takes the place of `background-opacity`. With `background-change = true` a program can change it for its window with iTerm2's sequence, an empty name brings back that of the settings (off by default, as anything shown in the window could do it, also from another machine):
 
@@ -245,6 +245,7 @@ key = ctrl+shift+k clear-scrollback
 key = ctrl+shift+enter send make\r
 key = ctrl+v none
 mouse = back paste
+mouse = right menu
 ```
 
 | Settings | |
@@ -310,6 +311,7 @@ The Wayland program keeps which fonts it was given in `~/.cache/underterm/fonts`
 | Ctrl+Shift+F | searches the scrollback: Enter or Up older, Shift+Enter or Down newer, Ctrl+C copies what was found, Escape ends |
 | Ctrl+- / Ctrl+= / Ctrl+0 | smaller / larger / default font |
 | Ctrl+click | opens the link under the pointer |
+| Right click, once `mouse = right menu` is in the [settings](#settings) | a menu: copy, paste, select all, search, settings (with Shift in a program that uses the mouse) |
 
 The keys can be changed, and others added, with `key` and `mouse` lines in the [settings](#settings).
 

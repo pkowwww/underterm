@@ -87,7 +87,8 @@
 #title-bar = true
 # how much of the background is solid: 1 all of it, 0.85 lets some of what is
 # behind the window through, 0 is clear. Text, pictures and cells with a
-# background of their own stay solid (Wayland)
+# background of their own stay solid. On X11 a compositor (picom, or that of the
+# desktop) has to run, and a window opened with 1 stays solid
 #background-opacity = 1
 # what is seen through it is blurred, by desktops that can (ext-background-effect)
 #background-blur = false
@@ -165,6 +166,7 @@
 # The last line for a key wins. After it comes what it does:
 #
 #   copy, copy-or-interrupt, paste, paste-selection, search
+#   menu                        opens the menu (see the mouse below)
 #   scroll-up 5, scroll-down 5, page-up, page-down, scroll-top, scroll-bottom
 #   prompt-up, prompt-down      to the shell prompt before or after
 #   clear-scrollback
@@ -208,7 +210,13 @@
 #key = ctrl+shift+f8 pictures
 
 # The same for the mouse: middle, right, back, forward, wheel-up, wheel-down.
-# (The left button selects.)
+# (The left button selects.) A menu with copy, paste, select all, search and
+# settings on the right button; past a program that takes the mouse it is
+# there with Shift held:
+#
+#   mouse = right menu
+#
+# These are there without being written:
 #mouse = middle paste-selection
 #mouse = wheel-up scroll-up
 #mouse = wheel-down scroll-down

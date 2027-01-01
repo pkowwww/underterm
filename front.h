@@ -52,6 +52,7 @@ static void clearhist(const Arg *);
 static void wheelup(const Arg *);
 static void promptjump(const Arg *);
 void search(const Arg *);
+static void showmenu(const Arg *);
 static void wheeldown(const Arg *);
 static void pageup(const Arg *);
 static void pagedown(const Arg *);
@@ -151,6 +152,9 @@ static void carettick(double *);
 static int hotscreen; /* the terminal is as the program before left it */
 static int ownshape; /* the shape is the program's, not that of the settings */
 static int barkey(KeySym, uint);
+static void menuhide(void);
+static int menubutton(XEvent *, int);
+static int menumotion(XEvent *);
 static void dragscrolltick(double *);
 static void xdrawglyphfontspecs(const XftGlyphFontSpec *, Glyph, int, int, int);
 static void xdrawglyph(Glyph, int, int);
@@ -199,7 +203,7 @@ static int scrollbar = 1;
 /* one of our own where the desktop gives none (GNOME; Wayland only) */
 static int titlebar = 1;
 /* how much of the background is not seen through, 0 to 1, and whether what is
- * behind it is blurred (Wayland only) */
+ * behind it is blurred (that on Wayland only) */
 static float bgopacity = 1;
 static int bgblur = 0;
 /* a picture (PNG) behind all of the text, as large as the window, and how much
@@ -236,7 +240,12 @@ static int drawpass = 0;
 static void xdrawoneimagecell(Glyph, int x, int y);
 static void xclear(int, int, int, int);
 #ifndef WAYLAND
+#ifdef __ANDROID__
 #define XftDrawBackground XftDrawRect
+#else
+static void XftDrawBackground(XftDraw *, const XftColor *, int, int, unsigned int,
+		unsigned int);
+#endif
 #define FIT_ONE 0
 #define FIT_TWO 0
 #endif

@@ -31,6 +31,7 @@ struct TbBuf {
 
 static struct {
 	int can;                /* the desktop leaves it to us */
+	int layers;             /* there are or were some, which do not count */
 	int full, max;          /* the window has all of the screen; is maximized */
 	int caps;               /* what the desktop can do, a bit each */
 	int at, hot, held;      /* the pointer: TB_BAR.., TB_MIN.. */
@@ -61,7 +62,7 @@ wgeometry(void)
 {
 	int h = tbheight();
 
-	if (xw.laysurface || tb.can)
+	if (xw.laysurface || tb.can || tb.layers)
 		xdg_surface_set_window_geometry(xw.xsurface, 0, -h, xw.lw, xw.lh + h);
 }
 
@@ -252,33 +253,60 @@ tbline(uint32_t *px, int w, int h, uint32_t c, double ax, double ay,
 	}
 }
 
+/* The font of the text, at a size that is always the same. */
+static XftFont *
+tbfont(void)
+{
+	FcPattern *p = FcPatternDuplicate(dc.font.match->pattern);
+	double was = textpx;
+	XftFont *f;
+
+	FcPatternDel(p, FC_PIXEL_SIZE);
+	FcPatternAddDouble(p, FC_PIXEL_SIZE, 13 * xw.scale / 120.0);
+	f = XftFontOpenPattern(xw.dpy, p);
+	textpx = was;
+	if (!f)
+		FcPatternDestroy(p);
+	return f;
+}
+
+/* A character with its foot at x, y; what is beyond `room` is cut off. */
+static void
+tbglyph(uint32_t *px, int w, int h, int room, const WGlyph *g, int x, int y,
+		uint32_t c)
+{
+	const uchar *m;
+	int i, j, stride;
+
+	if (!g->img || g->color)
+		return;
+	x += g->left;
+	y -= g->top;
+	m = (const uchar *)pixman_image_get_data(g->img);
+	stride = pixman_image_get_stride(g->img);
+	for (j = MAX(-y, 0); j < g->h && y + j < h; j++) {
+		for (i = MAX(-x, 0); i < g->w && x + i < room; i++) {
+			uint32_t *d = &px[(y + j) * w + x + i];
+			*d = wblend(c, *d, m[j * stride + i]);
+		}
+	}
+}
+
 /* The title, in the middle of the first `room` pixels, cut where it does not
- * fit: in the font of the text, at a size that is always the same. */
+ * fit. */
 static void
 tbtext(uint32_t *px, int w, int h, int room, uint32_t c)
 {
-	FcPattern *p;
 	XftFont *f;
-	WGlyph *g;
 	Rune r;
-	double was = textpx, s = xw.scale / 120.0;
+	double s = xw.scale / 120.0;
 	const char *t = tb.title;
 	size_t left = t ? strlen(t) : 0, len;
-	int pad = 12 * s, n = 0, i, x, y, gx, gy, at = 0, fits = 0, dots, stride;
-	const uchar *m;
+	int pad = 12 * s, n = 0, i, at = 0, fits = 0, dots;
 	FT_UInt idx[512];
 
-	if (!left || room <= 2 * pad)
+	if (!left || room <= 2 * pad || !(f = tbfont()))
 		return;
-	p = FcPatternDuplicate(dc.font.match->pattern);
-	FcPatternDel(p, FC_PIXEL_SIZE);
-	FcPatternAddDouble(p, FC_PIXEL_SIZE, 13 * s);
-	f = XftFontOpenPattern(xw.dpy, p);
-	textpx = was;
-	if (!f) {
-		FcPatternDestroy(p);
-		return;
-	}
 	for (; left && n < (int)LEN(idx) - 1; t += len, left -= len) {
 		if (!(len = utf8decode(t, &r, left)))
 			break;
@@ -299,21 +327,9 @@ tbtext(uint32_t *px, int w, int h, int room, uint32_t c)
 		at += wglyph(f, idx[i])->adv;
 	/* in the middle of the bar, or of what the buttons leave */
 	at = MAX(MIN((w - at) / 2, room - pad - at), pad);
-	for (i = 0; i < n; at += g->adv, i++) {
-		g = wglyph(f, idx[i]);
-		if (!g->img || g->color)
-			continue;
-		gx = at + g->left;
-		gy = lround((h + 9 * s) / 2) - g->top; /* (capitals) */
-		m = (const uchar *)pixman_image_get_data(g->img);
-		stride = pixman_image_get_stride(g->img);
-		for (y = MAX(-gy, 0); y < g->h && gy + y < h; y++) {
-			for (x = MAX(-gx, 0); x < g->w && gx + x < room; x++) {
-				uint32_t *d = &px[(gy + y) * w + gx + x];
-				*d = wblend(c, *d, m[y * stride + x]);
-			}
-		}
-	}
+	for (i = 0; i < n; at += wglyph(f, idx[i])->adv, i++)
+		tbglyph(px, w, h, room, wglyph(f, idx[i]), at,
+				lround((h + 9 * s) / 2), c); /* (capitals) */
 	XftFontClose(xw.dpy, f);
 }
 

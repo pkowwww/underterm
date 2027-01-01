@@ -2306,6 +2306,8 @@ kpress(KeySym ksym, uint state, char *buf, int len)
 	if (IS_SET(MODE_KBDLOCK))
 		return;
 
+	if (menukey(ksym, xw.keycode))
+		return;
 	if ((find = searchkey(ksym, state, buf, len)) == 1)
 		return;
 	if (barkey(ksym, state))
@@ -2569,6 +2571,8 @@ static void
 kbleave(void *data, struct wl_keyboard *k, uint32_t serial,
 		struct wl_surface *s)
 {
+	menuhide();
+	menu.key = 0;
 	wlrepeat(0);
 	win.mode &= ~MODE_FOCUSED;
 	if (IS_SET(MODE_FOCUS))
@@ -2590,12 +2594,19 @@ kbkey(void *data, struct wl_keyboard *k, uint32_t serial, uint32_t time,
 	if (state != WL_KEYBOARD_KEY_STATE_PRESSED) {
 		if (code == xw.repkey)
 			wlrepeat(0);
-		wlkeyup(code);
+		if (code == menu.key)
+			menu.key = 0;
+		else if (!menu.open)
+			wlkeyup(code);
 		return;
 	}
 	xw.serial = serial;
+	xw.keycode = code;
+	menu.key = 0;
 	wlkey(code);
-	if (xkb_keymap_key_repeats(xw.keymap, code))
+	if (menu.key)
+		wlrepeat(0); /* (also of the one held before) */
+	else if (xkb_keymap_key_repeats(xw.keymap, code))
 		wlrepeat(code);
 }
 
@@ -2651,6 +2662,8 @@ ptrevent(int type, uint button, uint32_t time)
 		.state = xw.mods | xw.btnmask, .button = button, .time = time } };
 	int edge = 0;
 
+	if (type == MotionNotify && menumotion(&e))
+		return;
 	if (type == MotionNotify && !buttons && barhover(xw.px)) {
 		ptrcursor();
 		edge = 1;
@@ -2690,15 +2703,18 @@ ptrcursor(void)
 {
 	struct wl_cursor *c;
 	struct wl_cursor_image *img;
-	const char *name = bar.hover ? "default" : "text";
-	const char *old = bar.hover ? "left_ptr" : "xterm";
+	int arrow = bar.hover || menu.open;
+	const char *name = arrow ? "default" : "text";
+	const char *old = arrow ? "left_ptr" : "xterm";
 	uint32_t shape = 0;
 
+	if (!xw.pointer)
+		return;
 	if (tb.at)
 		shape = tbcursor(&name, &old);
 	if (xw.shapedev) {
 		wp_cursor_shape_device_v1_set_shape(xw.shapedev, xw.ptrserial,
-				shape ? shape : bar.hover ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT :
+				shape ? shape : arrow ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT :
 				hover.on ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER
 				         : WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT);
 		return;
@@ -2782,6 +2798,7 @@ ptrbutton(void *data, struct wl_pointer *p, uint32_t serial, uint32_t time,
 		: button >= BTN_SIDE && button <= BTN_TASK ? 8 + button - BTN_SIDE : 0;
 
 	if (tb.at) {
+		menuhide();
 		tbclick(serial, time, button, state == WL_POINTER_BUTTON_STATE_PRESSED);
 		return;
 	}
@@ -3079,6 +3096,7 @@ wluserfiles(void)
 
 	if (!what)
 		return;
+	menuhide();
 	what = reloaduserfiles(what);
 	if (what & 2) {
 		wopacity();
