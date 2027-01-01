@@ -106,23 +106,36 @@ static int listen_fd = -1;
 static int sigfd[2] = { -1, -1 };
 static char socket_path[PATH_MAX];
 static int next_id;
+static volatile sig_atomic_t server_stop;
 
 static void save_live(Term *);
 static void restore_live(Term *);
 static void reap_children(void);
 
 static void
-server_sigchld(int sig)
+server_wake(int sig)
 {
 	int e = errno;
-	char c = 'x';
+	char c = (char)sig;
 
-	(void)sig;
 	if (sigfd[1] >= 0) {
 		ssize_t n = write(sigfd[1], &c, 1);
 		(void)n;
 	}
 	errno = e;
+}
+
+static void
+server_sigchld(int sig)
+{
+	server_wake(sig);
+}
+
+static void
+server_sigstop(int sig)
+{
+	server_stop = sig ? sig : 1;
+	server_wake(sig);
 }
 
 static int
@@ -778,7 +791,7 @@ server_loop(void)
 		struct timespec deadline = { 0, 0 };
 
 		npfds = 0;
-		if (!server_active)
+		if (!server_active || server_stop)
 			break;
 
 		add_poll(listen_fd, POLLIN, P_LISTEN, NULL, NULL, 0, 0);
@@ -840,12 +853,17 @@ server_loop(void)
 
 		n = ppoll(pfds, npfds, tmop, NULL);
 		if (n < 0) {
-			if (errno == EINTR)
+			if (errno == EINTR) {
+				if (server_stop)
+					break;
 				continue;
+			}
 			fprintf(stderr, "underterm server: poll: %s\n",
 					strerror(errno));
 			exit(1);
 		}
+		if (server_stop)
+			break;
 
 		/* Read from clients first: a new terminal may be made now. */
 		for (i = 0; i < npfds; i++) {
@@ -1035,10 +1053,24 @@ server_main(const char *path)
 	sigemptyset(&sa.sa_mask);
 	sa.sa_flags = SA_RESTART;
 	sigaction(SIGCHLD, &sa, NULL);
+	memset(&sa, 0, sizeof(sa));
+	sa.sa_handler = server_sigstop;
+	sigemptyset(&sa.sa_mask);
+	sigaction(SIGTERM, &sa, NULL);
+	sigaction(SIGINT, &sa, NULL);
+	sigaction(SIGHUP, &sa, NULL);
 	signal(SIGPIPE, SIG_IGN);
 	signal(SIGUSR1, SIG_IGN);
 
 	server_active = 1;
 	server_loop();
+	if (listen_fd >= 0)
+		close(listen_fd);
+	if (sigfd[0] >= 0)
+		close(sigfd[0]);
+	if (sigfd[1] >= 0)
+		close(sigfd[1]);
+	if (!inherited && socket_path[0])
+		unlink(socket_path);
 	return 0;
 }

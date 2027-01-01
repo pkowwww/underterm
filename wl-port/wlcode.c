@@ -314,6 +314,10 @@ clipcopy(const Arg *dummy)
 	xcopied(xsel.clipboard);
 	if (!xw.ddm || !xw.dd)
 		return;
+	if (xw.clipsrc) {
+		wl_data_source_destroy(xw.clipsrc);
+		xw.clipsrc = NULL;
+	}
 	xw.clipsrc = wl_data_device_manager_create_data_source(xw.ddm);
 	wl_data_source_add_listener(xw.clipsrc, &srclistener, NULL);
 	for (i = 0; i < LEN(textmimes); i++)
@@ -381,6 +385,10 @@ setsel(char *str, Time t)
 	xsel.primary = str;
 	if (!xw.psm || !xw.psd)
 		return;
+	if (xw.prisrc) {
+		zwp_primary_selection_source_v1_destroy(xw.prisrc);
+		xw.prisrc = NULL;
+	}
 	xw.prisrc = zwp_primary_selection_device_manager_v1_create_source(xw.psm);
 	zwp_primary_selection_source_v1_add_listener(xw.prisrc, &prisrclistener, NULL);
 	for (i = 0; i < LEN(textmimes); i++)

@@ -4501,6 +4501,7 @@ usage(void)
 	    " [stty_args ...]\n"
 #ifdef WAYLAND
 	    "       underterm --update\n"
+	    "       underterm --server[=socket]\n"
 #endif
 	    "       %s --upgrade\n"
 	    , argv0, argv0, argv0);
