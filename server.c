@@ -15,8 +15,17 @@
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
-#include <ucontext.h>
 #include <unistd.h>
+
+#if !defined(__GLIBC__)
+#define TU_THREADS
+#endif
+#ifdef TU_THREADS
+#include <pthread.h>
+#include <semaphore.h>
+#else
+#include <ucontext.h>
+#endif
 
 #include "ipc.h"
 #include "server.h"
@@ -54,9 +63,14 @@ enum { T_RUN, T_WAIT, T_DEAD };
 
 typedef struct Term Term;
 struct Term {
+#ifdef TU_THREADS
+	pthread_t thread;
+	sem_t go;
+#else
 	ucontext_t ctx;
 	void *stack;
 	size_t stack_size;
+#endif
 	unsigned char *data, *bss;
 	Term *next;
 
@@ -90,7 +104,12 @@ struct Term {
 static Term *terms;
 static Term *cur;
 static Term *last_pick;
+#ifndef TU_THREADS
 static ucontext_t sched_ctx;
+#else
+/* musl has no ucontext: one thread per terminal, one at a time by semaphores */
+static sem_t sched_go;
+#endif
 
 static int listen_fd = -1;
 static int sigfd[2] = { -1, -1 };
@@ -101,6 +120,57 @@ static volatile sig_atomic_t server_stop;
 static void save_live(Term *);
 static void restore_live(Term *);
 static void reap_children(void);
+static void term_trampoline(void);
+
+static void
+ctx_switch_to_sched(Term *t)
+{
+#ifdef TU_THREADS
+	sem_post(&sched_go);
+	while (sem_wait(&t->go) < 0 && errno == EINTR)
+		;
+#else
+	swapcontext(&t->ctx, &sched_ctx);
+#endif
+}
+
+static void
+ctx_switch_to_term(Term *t)
+{
+#ifdef TU_THREADS
+	sem_post(&t->go);
+	while (sem_wait(&sched_go) < 0 && errno == EINTR)
+		;
+#else
+	swapcontext(&sched_ctx, &t->ctx);
+#endif
+}
+
+static void
+ctx_term_done(Term *t)
+{
+#ifdef TU_THREADS
+	(void)t;
+	sem_post(&sched_go);
+	pthread_exit(NULL);
+#else
+	swapcontext(&t->ctx, &sched_ctx);
+	_exit(1);
+#endif
+}
+
+#ifdef TU_THREADS
+static void *
+term_thread(void *arg)
+{
+	Term *t = arg;
+
+	while (sem_wait(&t->go) < 0 && errno == EINTR)
+		;
+	term_trampoline();
+	return NULL;
+}
+#endif
 
 static void
 server_wake(int sig)
@@ -192,6 +262,14 @@ term_destroy(Term *t)
 	if (last_pick == t)
 		last_pick = NULL;
 
+#ifdef TU_THREADS
+	pthread_join(t->thread, NULL);
+	sem_destroy(&t->go);
+#else
+	if (t->stack && t->stack != MAP_FAILED)
+		munmap(t->stack, t->stack_size);
+#endif
+
 	if (t->client_fd >= 0 && t->final_status >= 0) {
 		struct {
 			uint32_t magic;
@@ -222,8 +300,6 @@ term_destroy(Term *t)
 	term_free_request(t);
 	free(t->data);
 	free(t->bss);
-	if (t->stack && t->stack != MAP_FAILED)
-		munmap(t->stack, t->stack_size);
 	free(t);
 }
 
@@ -247,8 +323,7 @@ term_trampoline(void)
 	term_server_cleanup();
 	t->final_status = code;
 	t->state = T_DEAD;
-	swapcontext(&t->ctx, &sched_ctx);
-	_exit(1);
+	ctx_term_done(t);
 }
 
 void
@@ -276,6 +351,31 @@ term_create(int argc, char **argv, char *cwd, char **env, int envc, int flags)
 	    !(t->bss = calloc(1, bss_size)))
 		goto bad;
 	memcpy(t->data, base_data, data_size);
+	t->argc = argc;
+	t->argv = argv;
+	t->cwd = cwd;
+	t->env = env;
+	t->envc = envc;
+	t->flags = flags;
+	t->state = T_RUN;
+	t->id = ++next_id;
+	t->final_status = -1;
+#ifdef TU_THREADS
+	{
+		pthread_attr_t a;
+
+		if (sem_init(&t->go, 0, 0) < 0)
+			goto bad;
+		pthread_attr_init(&a);
+		pthread_attr_setstacksize(&a, 4 << 20);
+		if (pthread_create(&t->thread, &a, term_thread, t) != 0) {
+			pthread_attr_destroy(&a);
+			sem_destroy(&t->go);
+			goto bad;
+		}
+		pthread_attr_destroy(&a);
+	}
+#else
 	t->stack_size = 4 << 20;
 	t->stack = mmap(NULL, t->stack_size, PROT_READ | PROT_WRITE,
 			MAP_PRIVATE | MAP_ANONYMOUS
@@ -291,22 +391,16 @@ term_create(int argc, char **argv, char *cwd, char **env, int envc, int flags)
 	t->ctx.uc_stack.ss_size = t->stack_size;
 	t->ctx.uc_link = NULL;
 	makecontext(&t->ctx, term_trampoline, 0);
-	t->argc = argc;
-	t->argv = argv;
-	t->cwd = cwd;
-	t->env = env;
-	t->envc = envc;
-	t->flags = flags;
-	t->state = T_RUN;
-	t->id = ++next_id;
-	t->final_status = -1;
+#endif
 	for (pp = &terms; *pp; pp = &(*pp)->next)
 		;
 	*pp = t;
 	return t;
 bad:
+#ifndef TU_THREADS
 	if (t->stack && t->stack != MAP_FAILED)
 		munmap(t->stack, t->stack_size);
+#endif
 	free(t->data);
 	free(t->bss);
 	free(t);
@@ -356,7 +450,7 @@ static void
 server_turn(Term *t)
 {
 	t->state = T_RUN;
-	swapcontext(&t->ctx, &sched_ctx);
+	ctx_switch_to_sched(t);
 }
 
 #define YIELD_TICKS 64
@@ -433,7 +527,7 @@ server_pselect(int nfds, fd_set *rfd, fd_set *wfd, const struct timespec *tv)
 	FD_ZERO(&t->res_wfd);
 	t->state = T_WAIT;
 	t->ticks = 0;
-	swapcontext(&t->ctx, &sched_ctx);
+	ctx_switch_to_sched(t);
 
 	if (has_r)
 		*rfd = t->res_rfd;
@@ -917,7 +1011,7 @@ server_loop(void)
 			continue;
 		restore_live(run);
 		cur = run;
-		swapcontext(&sched_ctx, &run->ctx);
+		ctx_switch_to_term(run);
 		if (run->state == T_DEAD) {
 			cur = NULL;
 			term_destroy(run);
@@ -1038,8 +1132,18 @@ server_main(const char *path)
 	signal(SIGPIPE, SIG_IGN);
 	signal(SIGUSR1, SIG_IGN);
 
+#ifdef TU_THREADS
+	if (sem_init(&sched_go, 0, 0) < 0) {
+		fprintf(stderr, "underterm server: sem: %s\n",
+				strerror(errno));
+		return 1;
+	}
+#endif
 	server_active = 1;
 	server_loop();
+#ifdef TU_THREADS
+	sem_destroy(&sched_go);
+#endif
 	if (listen_fd >= 0)
 		close(listen_fd);
 	if (sigfd[0] >= 0)
