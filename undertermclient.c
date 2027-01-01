@@ -121,8 +121,6 @@ connect_server(const char *given)
 	    snprintf(path, sizeof(path), "%s/underterm.sock", xdg) < (int)sizeof(path) &&
 	    (fd = connect_first(path, tried, sizeof(tried))) >= 0)
 		return fd;
-	if ((fd = connect_first("/tmp/underterm.sock", tried, sizeof(tried))) >= 0)
-		return fd;
 	die("undertermclient: no server at %s\n",
 			*tried ? tried : "the default socket");
 	return -1;

@@ -32,10 +32,11 @@ or a command.
 .BI \-s " socket" ", \-\-server\-socket=" socket
 Connect to this Unix socket instead of the default. The default is
 .IR $XDG_RUNTIME_DIR/underterm\-$WAYLAND_DISPLAY.sock ,
-then
-.IR $XDG_RUNTIME_DIR/underterm.sock ,
-then
-.IR /tmp/underterm.sock .
+or
+.I $XDG_RUNTIME_DIR/underterm.sock
+if
+.B WAYLAND_DISPLAY
+is not set.
 .TP
 .BI \-D " directory" ", \-\-working\-directory=" directory
 Start the terminal in
