@@ -10,7 +10,7 @@ It is built for pictures and video *under* the text: programs like [`yt`](https:
 
 underterm is a small terminal written in C. It draws on the CPU straight into the window's buffers: no GPU needed, no toolkit. A window takes 5 to 6 MB when it is opened, about 10 when it is full of text and 6 to 7 once that is quiet, and a program inside it runs after 2 ms (4 to 5 the first time, before underterm has kept which fonts it was given).
 
-Two programs are built from one source: `underterm`, a native Wayland client (no Xwayland), and `underterm-x11`. Where there is only X11, `underterm` starts the `underterm-x11` next to it.
+Two programs are built from one source: `underterm`, a native Wayland client (no Xwayland), and `underterm-x11`. Where there is only X11, `underterm` starts the `underterm-x11` next to it. A third, `undertermclient`, asks a running `underterm --server` for a terminal.
 
 What it does:
 
@@ -47,6 +47,20 @@ In process lists (`ps`, `btop`) both programs appear under the short name `undtr
 It identifies itself as `TERM=underterm-256color` (programs that judge colour support by the name look for that ending; `underterm` is the same description) with its own terminal description (`underterm.info`), and sets `COLORTERM=truecolor` and `TERM_PROGRAM=underterm`.
 
 Show a local picture with `underterm-img photo.jpg` (needs ffmpeg). Programs can send PNGs inline with OSC 1337, too. A picture larger than the window is made to fit in it.
+
+## One server for many windows
+
+On Wayland, `underterm --server` runs without a window of its own and opens a terminal for each `undertermclient` that connects. The terminals live in one process, each with its own screen, scrollback and stack; the client returns their exit status, like `footclient` with `foot --server`.
+
+```sh
+underterm --server &                           # or --server=/path/of/socket
+undertermclient                                # a shell in a new window
+undertermclient -T build -D ~/src -e make
+undertermclient -N -e underterm-img photo.jpg  # do not wait for it to close
+undertermclient -E -e env                      # the client's environment
+```
+
+The default socket is `$XDG_RUNTIME_DIR/underterm-$WAYLAND_DISPLAY.sock`, or `$XDG_RUNTIME_DIR/underterm.sock` without `WAYLAND_DISPLAY`. A number given to `--server=` is taken as an already listening descriptor. `-D` chooses the working directory (by default that of `undertermclient`), `-E` passes the client's environment instead of the server's, `-N` returns at once, and the other arguments go to `underterm` for that window (`-T`, `-o`, `-g`, `-e` or a command). The client exits with the terminal's status, or 220 if it cannot reach the server. `SIGTERM` or `SIGINT` stops the server and removes its socket. It is Wayland only for now.
 
 ## Compared with other terminals
 
@@ -102,8 +116,8 @@ Read these with their conditions in mind:
 For Linux there are archives with both programs on the [releases page](https://github.com/tarilka0gg/underterm/releases/latest): `linux-x86_64` for any 64-bit Intel or AMD processor, `linux-aarch64` for 64-bit ARM.
 
 ```sh
-tar xf underterm-1.10.0-linux-x86_64.tar.xz
-underterm-1.10.0-linux-x86_64/install.sh      # into ~/.local: programs, terminal description, menu entry, icon, list of the settings
+tar xf underterm-1.11.0-linux-x86_64.tar.xz
+underterm-1.11.0-linux-x86_64/install.sh      # into ~/.local: programs, terminal description, menu entry, icon, list of the settings
 ```
 
 It needs glibc 2.38 or newer (Ubuntu 24.04, Debian 13, Fedora 39 and later; not Alpine, which has [its own package](#alpine-linux)) and the usual desktop libraries: Wayland, xkbcommon, pixman, fontconfig, freetype, HarfBuzz and libpng for `underterm`; Xlib, Xft, HarfBuzz and imlib2 for `underterm-x11`.
@@ -113,8 +127,8 @@ It needs glibc 2.38 or newer (Ubuntu 24.04, Debian 13, Fedora 39 and later; not 
 A package is with each release:
 
 ```sh
-curl -LO https://github.com/tarilka0gg/underterm/releases/download/v1.10.0/underterm-1.10.0-1-x86_64.pkg.tar.zst
-sudo pacman -U underterm-1.10.0-1-x86_64.pkg.tar.zst
+curl -LO https://github.com/tarilka0gg/underterm/releases/download/v1.11.0/underterm-1.11.0-1-x86_64.pkg.tar.zst
+sudo pacman -U underterm-1.11.0-1-x86_64.pkg.tar.zst
 ```
 
 or build it yourself:
@@ -131,8 +145,8 @@ It is not in the AUR.
 A package is with each release, for Alpine 3.22 and newer on `x86_64` and `aarch64`:
 
 ```sh
-wget https://github.com/tarilka0gg/underterm/releases/download/v1.10.0/underterm-1.10.0-r0-$(uname -m).apk
-doas apk add --allow-untrusted ./underterm-1.10.0-r0-$(uname -m).apk
+wget https://github.com/tarilka0gg/underterm/releases/download/v1.11.0/underterm-1.11.0-r0-$(uname -m).apk
+doas apk add --allow-untrusted ./underterm-1.11.0-r0-$(uname -m).apk
 ```
 
 (`--allow-untrusted` because it is not from Alpine's own servers and signed with a key your system does not know.) To build it yourself, with `alpine-sdk` and your user in the group `abuild`:
@@ -176,8 +190,8 @@ Only windows opened with 1.5.0 or newer can do this; it leaves the others alone 
 ## Build
 
 ```sh
-make            # both programs
-make wayland    # only underterm
+make            # underterm, undertermclient and underterm-x11
+make wayland    # only underterm and undertermclient
 make x11        # only underterm-x11
 make check      # model tests of the terminal core and the picture routines
 sudo make install
@@ -326,6 +340,8 @@ Tabs and splits (use the window manager).
 - `front.h`, `front.c`: what the three builds share: drawing the cells, keys, mouse, fonts.
 - `x.c`: the X11 window.
 - `wl.c`, `wl-port/`: the Wayland window and drawing.
+- `server.c`, `server.h`, `ipc.h`, `underterm.ld`: the server: terminal contexts, socket protocol and linker sections.
+- `undertermclient.c`: the client that asks a server for a terminal.
 - `settings.h`: the settings, keys and colours of the user's files. A part of `front.c`.
 - `graphics.c`: the kitty graphics protocol; `wl-port/grwl.h` is its drawing on Wayland.
 - `android/`: the same for Android: `android/android.c` puts it together; `android/host.c` runs any number of terminals in one process and draws them into Android surfaces.

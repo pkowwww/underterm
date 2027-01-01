@@ -107,7 +107,8 @@ install:
 		[ ! -f $$p ] || install -m 755 $$p $(DESTDIR)$(PREFIX)/bin/$$p; \
 	done
 	sed "s/VERSION/$(VERSION)/g; s:PREFIX:$(PREFIX):g" < underterm.1 > $(DESTDIR)$(MANPREFIX)/man1/underterm.1
-	chmod 644 $(DESTDIR)$(MANPREFIX)/man1/underterm.1
+	sed "s/VERSION/$(VERSION)/g; s:PREFIX:$(PREFIX):g" < undertermclient.1 > $(DESTDIR)$(MANPREFIX)/man1/undertermclient.1
+	chmod 644 $(DESTDIR)$(MANPREFIX)/man1/underterm.1 $(DESTDIR)$(MANPREFIX)/man1/undertermclient.1
 	install -D -m 644 data/config $(DESTDIR)$(PREFIX)/share/underterm/config
 	install -D -m 644 data/underterm.desktop $(DESTDIR)$(PREFIX)/share/applications/underterm.desktop
 	install -D -m 644 data/underterm.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/underterm.svg
@@ -120,6 +121,6 @@ uninstall:
 	rm -f $(DESTDIR)$(PREFIX)/share/underterm/config
 	rm -f $(DESTDIR)$(PREFIX)/share/applications/underterm.desktop
 	rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/underterm.svg
-	rm -f $(DESTDIR)$(MANPREFIX)/man1/underterm.1
+	rm -f $(DESTDIR)$(MANPREFIX)/man1/underterm.1 $(DESTDIR)$(MANPREFIX)/man1/undertermclient.1
 
 .PHONY: all wayland x11 check clean install uninstall
