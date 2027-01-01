@@ -515,7 +515,9 @@ parse_request(Conn *c, int *argcp, char ***argvp, char **cwp,
 	if (!argv)
 		goto bad;
 	for (i = 0; i < argc; i++) {
-		if (!get_u32(b, len, &at, &slen) || slen > UTERM_IPC_MAXSTR)
+		if (!get_u32(b, len, &at, &slen))
+			goto incomplete;
+		if (slen > UTERM_IPC_MAXSTR)
 			goto bad;
 		if (at + slen > len)
 			goto incomplete;
@@ -529,7 +531,9 @@ parse_request(Conn *c, int *argcp, char ***argvp, char **cwp,
 	if (!env)
 		goto bad;
 	for (i = 0; i < envc; i++) {
-		if (!get_u32(b, len, &at, &slen) || slen > UTERM_IPC_MAXSTR)
+		if (!get_u32(b, len, &at, &slen))
+			goto incomplete;
+		if (slen > UTERM_IPC_MAXSTR)
 			goto bad;
 		if (at + slen > len)
 			goto incomplete;
@@ -905,7 +909,6 @@ server_loop(void)
 		run = pick_run();
 		if (!run)
 			continue;
-		current_again:
 		if (run->state == T_DEAD) {
 			term_destroy(run);
 			continue;
@@ -922,9 +925,6 @@ server_loop(void)
 			save_live(run);
 			cur = NULL;
 		}
-		run = pick_run();
-		if (run)
-			goto current_again;
 	}
 	return 0;
 }
