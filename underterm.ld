@@ -16,3 +16,8 @@ SECTIONS {
 		__tu_bss_end = .;
 	}
 } INSERT AFTER .bss;
+
+ASSERT(__tu_data_end > __tu_data_start,
+	"underterm.ld: .tu_data is empty; need -fno-lto -fno-data-sections")
+ASSERT(__tu_bss_end > __tu_bss_start,
+	"underterm.ld: .tu_bss is empty; need -fno-lto -fno-data-sections")
