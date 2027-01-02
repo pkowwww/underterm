@@ -199,6 +199,15 @@ main(int argc, char *argv[])
 		if (!getcwd(cwd, sizeof(cwd)))
 			die("undertermclient: getcwd: %s\n", strerror(errno));
 		dir = cwd;
+	} else if (dir[0] != '/') {
+		char base[PATH_MAX];
+
+		if (!getcwd(base, sizeof(base)))
+			die("undertermclient: getcwd: %s\n", strerror(errno));
+		if (snprintf(cwd, sizeof(cwd), "%s/%s", base, dir) >=
+		    (int)sizeof(cwd))
+			die("undertermclient: working directory path is too long\n");
+		dir = cwd;
 	}
 	if (clientenv) {
 		flags |= UTERM_IPC_CLIENT_ENV;

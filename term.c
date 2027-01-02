@@ -1568,8 +1568,6 @@ ttynew(const char *line, char *cmd, const char *out, char **args)
 			server_active = 0;
 			signal(SIGPIPE, SIG_DFL);
 			signal(SIGUSR1, SIG_DFL);
-			if (term_cwd && *term_cwd)
-				(void)!chdir(term_cwd);
 			if (term_env) {
 				clearenv();
 				for (i = 0; i < term_envc; i++) {
@@ -1861,6 +1859,18 @@ ttywaitfd(int *now)
 static char readbuf[BUFSIZ];
 static int readlen; /* bytes of a character that is not whole yet */
 
+#ifdef WAYLAND
+/* The line or the program is gone: a terminal of the server ends here. */
+static void
+ttyeof(void)
+{
+	if (pid <= 0)
+		term_end(0);
+	if (server_child_gone())
+		term_end(server_child_code());
+}
+#endif
+
 size_t
 ttyread(void)
 {
@@ -1913,8 +1923,7 @@ ttyread(void)
 #else
 			if (inserver()) {
 #ifdef WAYLAND
-				if (server_child_gone())
-					term_end(server_child_code());
+				ttyeof();
 #endif
 				break;
 			}
@@ -1923,8 +1932,7 @@ ttyread(void)
 		}
 		if (ret < 0 && errno == EIO && inserver()) {
 #ifdef WAYLAND
-			if (server_child_gone())
-				term_end(server_child_code());
+			ttyeof();
 #endif
 			break;
 		}
@@ -2321,7 +2329,8 @@ ttyhangup(void)
 	if (!inserver())
 		signal(SIGCHLD, SIG_IGN);
 	/* Send SIGHUP to shell */
-	kill(pid, SIGHUP);
+	if (pid > 0)
+		kill(pid, SIGHUP);
 }
 
 int

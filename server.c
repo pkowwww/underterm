@@ -113,6 +113,7 @@ static sem_t sched_go;
 
 static int listen_fd = -1;
 static int sigfd[2] = { -1, -1 };
+static int server_cwd_fd = -1;
 static char socket_path[PATH_MAX];
 static int next_id;
 static volatile sig_atomic_t server_stop;
@@ -121,6 +122,13 @@ static void save_live(Term *);
 static void restore_live(Term *);
 static void reap_children(void);
 static void term_trampoline(void);
+
+static void
+server_cwd_restore(void)
+{
+	if (server_cwd_fd >= 0)
+		(void)!fchdir(server_cwd_fd);
+}
 
 static void
 ctx_switch_to_sched(Term *t)
@@ -137,6 +145,9 @@ ctx_switch_to_sched(Term *t)
 static void
 ctx_switch_to_term(Term *t)
 {
+	/* a terminal's relative paths are from its client's directory */
+	if (!t->cwd || !*t->cwd || chdir(t->cwd) < 0)
+		server_cwd_restore();
 #ifdef TU_THREADS
 	sem_post(&t->go);
 	while (sem_wait(&sched_go) < 0 && errno == EINTR)
@@ -144,6 +155,7 @@ ctx_switch_to_term(Term *t)
 #else
 	swapcontext(&sched_ctx, &t->ctx);
 #endif
+	server_cwd_restore();
 }
 
 static void
@@ -472,7 +484,7 @@ server_pselect(int nfds, fd_set *rfd, fd_set *wfd, const struct timespec *tv)
 		in_r = *rfd;
 	if (has_w)
 		in_w = *wfd;
-	zero = !tv || (tv->tv_sec == 0 && tv->tv_nsec == 0);
+	zero = tv && tv->tv_sec == 0 && tv->tv_nsec == 0;
 
 	if (zero) {
 		n = pselect(nfds, rfd, wfd, NULL, tv ? tv : &z, NULL);
@@ -1139,11 +1151,22 @@ server_main(const char *path)
 		return 1;
 	}
 #endif
+#ifdef O_PATH
+	server_cwd_fd = open(".", O_PATH | O_DIRECTORY | O_CLOEXEC);
+#else
+	server_cwd_fd = open(".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+#endif
+	if (server_cwd_fd < 0) {
+		fprintf(stderr, "underterm server: cwd: %s\n", strerror(errno));
+		return 1;
+	}
 	server_active = 1;
 	server_loop();
 #ifdef TU_THREADS
 	sem_destroy(&sched_go);
 #endif
+	if (server_cwd_fd >= 0)
+		close(server_cwd_fd);
 	if (listen_fd >= 0)
 		close(listen_fd);
 	if (sigfd[0] >= 0)
